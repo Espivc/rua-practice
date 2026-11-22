@@ -3,7 +3,7 @@
 Start the station and a simulator first:  ./start.sh show
 Then, in another terminal tab:
 
-  uv run python show_me_once.py calibrate     check the camera sees the 4 dots; saves records/calibration.jpg
+  uv run python show_me_once.py calibrate     check the camera sees the mat markers; saves records/calibration.jpg
   uv run python show_me_once.py pick-test     (simulator only) pick each block and drop it in the tray
   uv run python show_me_once.py mirror        open http://127.0.0.1:8810/hand: the arm follows your hand
   uv run python show_me_once.py understand    Gemini reads the latest Show record and names the task
@@ -22,7 +22,7 @@ from PIL import Image, ImageDraw
 
 from showme.camera import OverheadCamera
 from showme.skills import Robot
-from showme.table import TableMap, load_table
+from showme.table import TableMap, load_table, marker_corners
 
 RECORDS = Path(__file__).resolve().parent / "records"
 
@@ -40,12 +40,12 @@ async def calibrate(camera_name: str) -> None:
     corners = [(box["x"][1], box["y"][1]), (box["x"][1], box["y"][0]),
                (box["x"][0], box["y"][0]), (box["x"][0], box["y"][1])]
     draw.polygon([tm.table_to_pixel(x, y) for x, y in corners], outline=(0, 200, 255), width=3)
-    for x, y in table["markers_image_order"]:
-        u, v = tm.table_to_pixel(x, y)
-        draw.ellipse([u - 9, v - 9, u + 9, v + 9], outline=(255, 255, 0), width=3)
+    for mid in table["markers"]["centres"]:
+        draw.polygon([tm.table_to_pixel(x, y) for x, y in marker_corners(table, int(mid))],
+                     outline=(255, 255, 0), width=3)
     RECORDS.mkdir(exist_ok=True)
     img.save(RECORDS / "calibration.jpg")
-    print("Found the 4 dots. Saved records/calibration.jpg: yellow circles should sit on the dots,")
+    print("Found the mat markers. Saved records/calibration.jpg: yellow squares should sit on the markers,")
     print("and the blue box is the work zone where the cube and the tray must stay.")
 
 

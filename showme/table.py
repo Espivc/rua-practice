@@ -1,14 +1,18 @@
 """The table: settings from table.json, and turning overhead-camera pixels into table positions.
 
-Four magenta dot stickers at known table positions are found in the overhead image;
-from them we fit a homography (a 3x3 matrix) that maps any pixel on the table plane to
-a table position in metres. The same code works on the simulator and the real table.
+Four black-and-white ArUco markers are printed on the mat at known table positions.
+OpenCV finds each one by its ID with all 4 corners, so we get 16 known points and fit a
+homography (a 3x3 matrix) that maps any pixel on the table plane to a table position in
+metres. Two visible markers are enough, so the arm can hide one. No colour needed: a
+black-and-white print works, and lighting matters much less than with coloured dots.
+The same code works on the simulator and the real table.
 """
 
 import json
 from dataclasses import dataclass
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 TABLE_FILE = Path(__file__).resolve().parent.parent / "table.json"
@@ -18,31 +22,38 @@ def load_table(path: Path = TABLE_FILE) -> dict:
     return json.loads(path.read_text())
 
 
-def find_markers(rgb: np.ndarray) -> list[tuple[float, float]]:
-    """Pixel centres of the 4 magenta dots, ordered top-left, top-right, bottom-right, bottom-left."""
-    r, g, b = (rgb[..., i].astype(int) for i in range(3))
-    mask = (r > 150) & (b > 150) & (g < 110) & (r - g > 90) & (b - g > 90)
-    ys, xs = np.nonzero(mask)
-    if len(xs) < 40:
-        raise ValueError("Can't see the 4 magenta dots in the overhead image. Check the camera and lighting.")
-    cx, cy = xs.mean(), ys.mean()
-    corners = []
-    for left, upper in ((True, True), (False, True), (False, False), (True, False)):
-        pick = ((xs < cx) == left) & ((ys < cy) == upper)
-        if pick.sum() < 10:
-            raise ValueError("Found magenta pixels but not one dot in each corner of the image.")
-        corners.append((float(xs[pick].mean()), float(ys[pick].mean())))
-    return corners
+def marker_corners(table: dict, marker_id: int) -> np.ndarray:
+    """4x2 table positions (m) of a marker's corners in ArUco order: top-left, top-right,
+    bottom-right, bottom-left as printed. Printed 'up' points away from the arm (+x) and
+    the page's right is the arm's right (-y)."""
+    m = table["markers"]
+    cx, cy = m["centres"][str(marker_id)]
+    h = m["size"] / 2
+    return np.array([(cx + h, cy + h), (cx + h, cy - h), (cx - h, cy - h), (cx - h, cy + h)])
 
 
-def homography(src: list[tuple[float, float]], dst: list[tuple[float, float]]) -> np.ndarray:
-    """The 3x3 matrix H with dst ~ H @ src, from 4 point pairs."""
-    rows = []
-    for (x, y), (u, v) in zip(src, dst, strict=True):
-        rows.append([x, y, 1, 0, 0, 0, -u * x, -u * y, -u])
-        rows.append([0, 0, 0, x, y, 1, -v * x, -v * y, -v])
-    _, _, vt = np.linalg.svd(np.array(rows, float))
-    h = vt[-1].reshape(3, 3)
+def aruco_dictionary(table: dict):
+    return cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, table["markers"]["dictionary"]))
+
+
+def find_markers(rgb: np.ndarray, table: dict) -> dict[int, np.ndarray]:
+    """Marker ID -> 4x2 pixel corners, for the mat's markers seen in the image."""
+    params = cv2.aruco.DetectorParameters()
+    params.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
+    detector = cv2.aruco.ArucoDetector(aruco_dictionary(table), params)
+    corners, ids, _ = detector.detectMarkers(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY))
+    wanted = {int(k) for k in table["markers"]["centres"]}
+    found = {} if ids is None else {int(i): c.reshape(4, 2) for i, c in zip(ids.flatten(), corners)}
+    found = {i: c for i, c in found.items() if i in wanted}
+    if len(found) < 2:
+        raise ValueError(f"Can see {len(found)} of the 4 mat markers; need at least 2. "
+                         "Check the whole mat is in the camera view, flat and not in glare.")
+    return found
+
+
+def homography(src, dst) -> np.ndarray:
+    """The 3x3 matrix H with dst ~ H @ src, from 4 or more point pairs."""
+    h, _ = cv2.findHomography(np.asarray(src, np.float64), np.asarray(dst, np.float64), 0)
     return h / h[2, 2]
 
 
@@ -65,8 +76,9 @@ class TableMap:
     @classmethod
     def from_image(cls, rgb: np.ndarray, table: dict | None = None) -> "TableMap":
         table = table or load_table()
-        pixels = find_markers(rgb)
-        spots = [tuple(p) for p in table["markers_image_order"]]
+        found = find_markers(rgb, table)
+        pixels = np.vstack(list(found.values()))
+        spots = np.vstack([marker_corners(table, i) for i in found])
         return cls(to_table=homography(pixels, spots), to_pixel=homography(spots, pixels),
                    camera_xy=tuple(table["camera_xy"]), camera_height=float(table["camera_height"]),
                    width=rgb.shape[1], height=rgb.shape[0])

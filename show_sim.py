@@ -34,6 +34,7 @@ from PIL import Image  # noqa: E402
 from rua_sim.connection import PlantConnection  # noqa: E402
 from rua_sim.contract import SimState  # noqa: E402
 
+MAT_PNG = Path(__file__).resolve().parent / "records" / "sim_mat_texture.png"
 TABLE = json.loads((Path(__file__).parent / "table.json").read_text())
 ARM_JOINTS = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"]
 JOINTS = ARM_JOINTS + ["gripper"]
@@ -91,17 +92,20 @@ def build_model() -> mujoco.MjModel:
     cyl = mujoco.mjtGeom.mjGEOM_CYLINDER
     w.add_geom(type=box, size=[0.45, 0.45, 0.005], pos=[0.2, 0, -0.006],
                rgba=[0.55, 0.45, 0.35, 1], contype=0, conaffinity=0)  # wooden table
-    mat = TABLE["mat"]  # the same layout as the printable mat (print_mat.py)
+    mat = TABLE["mat"]
     (x0, x1), half_y = mat["paper_x"], mat["paper_mm"][0] / 2000
-    w.add_geom(type=box, size=[(x1 - x0) / 2, half_y, 0.0005], pos=[(x0 + x1) / 2, 0, -0.0005],
-               rgba=[0.80, 0.81, 0.82, 1], contype=0, conaffinity=0)  # the printed A3 mat
-    zone = TABLE["safe_box"]
-    w.add_geom(type=box, size=[(zone["x"][1] - zone["x"][0]) / 2, (zone["y"][1] - zone["y"][0]) / 2, 0.0002],
-               pos=[sum(zone["x"]) / 2, sum(zone["y"]) / 2, 0.0001],
-               rgba=[0.74, 0.76, 0.78, 1], contype=0, conaffinity=0)  # printed work zone
-    for x, y in TABLE["markers_image_order"]:
-        w.add_geom(type=cyl, size=[mat["dot_diameter"] / 2, 0.0004, 0], pos=[x, y, 0.0004],
-                   rgba=[0.95, 0.0, 0.95, 1], contype=0, conaffinity=0)  # magenta dots
+    # Texture the mat with the exact picture print_mat.py prints, so the simulated mat
+    # and the paper one can't drift apart (markers, work zone and base outline).
+    from print_mat import render_mat
+    MAT_PNG.parent.mkdir(exist_ok=True)
+    render_mat(dpi=150).save(MAT_PNG)
+    spec.add_texture(name="mat", type=mujoco.mjtTexture.mjTEXTURE_2D, file=str(MAT_PNG))
+    tex_mat = spec.add_material(name="mat", specular=0.0, shininess=0.0, texrepeat=[1, 1], texuniform=False)
+    tex_mat.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = "mat"
+    # plane local x = image right = the arm's right (-y); local y = image up = forward (+x)
+    w.add_geom(type=mujoco.mjtGeom.mjGEOM_PLANE, size=[half_y, (x1 - x0) / 2, 0.01],
+               pos=[(x0 + x1) / 2, 0, 0.0], quat=[0.70710678, 0, 0, -0.70710678],
+               material="mat", contype=0, conaffinity=0)  # the printed A3 mat
     for name, (rgb, (x, y)) in BLOCKS.items():
         spec.add_material(name=f"foam_{name}", rgba=[*rgb, 1], specular=0.0, shininess=0.0)
         b = w.add_body(pos=[x, y, HALF], mocap=True)

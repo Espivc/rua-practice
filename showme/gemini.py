@@ -60,7 +60,8 @@ Answer only JSON:
  "object": "<short visual description of the object that was moved>",
  "target": "<short visual description of where it was put (an object or a place)>"}"""
 
-POINT_PROMPT = """Overhead photo of a robot work table. Find:
+POINT_PROMPT = """Overhead photo of a robot work table. Ignore the robot arm, the printed paper mat
+and its black square markers, lines and text. Find:
 - object: {object}
 - target: {target}
 Point at the centre of the TOP of the object, and at the centre of the target.
@@ -73,7 +74,7 @@ Is it done now? Answer only JSON: {{"done": true or false, "why": "<a few words>
 
 # -- fake Gemini for the simulator: colour blobs instead of a model ----------------
 # Hue ranges on PIL's 0-255 HSV scale. Hue (not raw RGB) keeps purple apart from the
-# blue tray walls and the magenta dots (~212), which RGB thresholds mixed up.
+# blue tray walls, which RGB thresholds mixed up.
 COLOURS = {
     "red": [(0, 12), (245, 256)],
     "green": [(70, 110)],
