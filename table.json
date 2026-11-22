@@ -68,5 +68,12 @@
       0.13
     ]
   },
+  "ok_zone": {
+    "xy": [
+      0.18,
+      0.085
+    ],
+    "half": 0.035
+  },
   "_reach_note": "Pointing straight down, the SO-101 can only hover up to about 6 cm above the table, and only between x 0.13 and 0.23. Keep the cube and the tray inside safe_box; tray walls under 3 cm."
 }

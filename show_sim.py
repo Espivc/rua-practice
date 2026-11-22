@@ -9,7 +9,12 @@ and serves two cameras plus the scene state on http://127.0.0.1:8800:
   /state              JSON: blocks, tray, tip, gripper, pick/drop events
   POST /reset         put everything back where it started
   POST /move          {"name": "purple", "x": 0.2, "y": 0.05}: move a block or the tray
-                      by hand, like a judge would
+                      by hand, like a judge would (in the sorting scene, this also brings
+                      a waiting part onto the table)
+
+  --scene blocks      three coloured blocks and the tray (default)
+  --scene sorting     the demo job: wooden parts, red-marked rejects go in the tray,
+                      good parts on the printed OK square; spares wait off the table
 
 Grasping is simplified on purpose: when the jaws close around a block it sticks to
 them, and it drops when they open (into the tray if it is over the tray). The arm,
@@ -42,16 +47,35 @@ START = [0.0, -1.6, 1.3, 1.4, 0.0, 0.0]
 FORCE_LIMIT = 3.0  # N·m per joint, efforts reported as % of this
 
 HALF = TABLE["block_height"] / 2  # blocks are cubes
-BLOCKS = {  # name: colour, starting (x, y)
-    "purple": ((0.55, 0.25, 0.80), (0.15, 0.10)),
-    "red": ((0.85, 0.15, 0.15), (0.21, 0.04)),
-    "green": ((0.20, 0.70, 0.25), (0.22, 0.11)),
+WOOD, RED_MARK, BLUE_MARK = (0.80, 0.62, 0.38), (0.85, 0.10, 0.10), (0.15, 0.30, 0.90)
+# name: (colour, mark colour or None, starting (x, y) or None = waiting off the table)
+SCENES = {
+    "blocks": {  # the first practice: three coloured blocks and the tray
+        "purple": ((0.55, 0.25, 0.80), None, (0.15, 0.10)),
+        "red": ((0.85, 0.15, 0.15), None, (0.21, 0.04)),
+        "green": ((0.20, 0.70, 0.25), None, (0.22, 0.11)),
+    },
+    "sorting": {  # the demo job: good parts to the OK square, red-marked rejects to the tray
+        "good1": (WOOD, None, (0.145, 0.012)),
+        "reject1": (WOOD, RED_MARK, (0.200, 0.012)),
+        "good2": (WOOD, None, None),
+        "reject2": (WOOD, RED_MARK, None),
+        "odd": (WOOD, BLUE_MARK, None),  # a kind the robot has never seen: it should ask
+    },
 }
+BLOCKS = SCENES["blocks"]  # chosen with --scene in main()
+OK_ZONE = TABLE["ok_zone"]
+SCENE_NAME, SCENE_MARKS = "blocks", {}
 TRAY_START, TRAY_HALF, TRAY_WALL = (0.18, -0.08), 0.055, 0.025  # 11 cm square, walls under 3 cm
 CLOSE_BELOW, OPEN_ABOVE = 0.35, 0.6  # gripper angles (rad) that count as closed / open
 JAW_STOP = CLOSE_BELOW - 0.01  # a held block stops the jaws here, like a real cube would
 TOP_CAMERA = (*TABLE["camera_xy"], TABLE["camera_height"])
 FRONT_CAMERA = (0.62, -0.30, 0.40)
+
+
+def parked(i: int) -> tuple[float, float]:
+    """Where a part waits until a judge brings it in: off the table, out of both cameras."""
+    return (1.5, 0.3 * i)
 
 
 def look_at(position: tuple, target: tuple) -> list[float]:
@@ -107,12 +131,15 @@ def build_model() -> mujoco.MjModel:
     w.add_geom(type=mujoco.mjtGeom.mjGEOM_PLANE, size=[half_y, (x1 - x0) / 2, 0.01],
                pos=[(x0 + x1) / 2, 0, 0.0], quat=[0.70710678, 0, 0, -0.70710678],
                material="mat", contype=0, conaffinity=0)  # the printed A3 mat
-    for name, (rgb, (x, y)) in BLOCKS.items():
+    for i, (name, (rgb, mark, start)) in enumerate(BLOCKS.items()):
         spec.add_material(name=f"foam_{name}", rgba=[*rgb, 1], specular=0.0, shininess=0.0)
-        b = w.add_body(pos=[x, y, HALF], mocap=True)
+        b = w.add_body(pos=[*(start or parked(i)), HALF], mocap=True)
         b.name = f"block_{name}"
         g = b.add_geom(type=box, size=[HALF, HALF, HALF], material=f"foam_{name}", contype=0, conaffinity=0)
         g.name = f"block_{name}"
+        if mark:  # a sticker on the top face
+            b.add_geom(type=box, size=[0.011, 0.011, 0.0006], pos=[0, 0, HALF + 0.0006],
+                       rgba=[*mark, 1], contype=0, conaffinity=0)
     tray = w.add_body(pos=[*TRAY_START, 0], mocap=True)
     tray.name = "tray"
     blue = [0.15, 0.35, 0.85, 1]
@@ -158,8 +185,8 @@ class Plant:
 
     # -- scene ------------------------------------------------------------
     def reset(self) -> None:
-        for name, (_, (x, y)) in BLOCKS.items():
-            self.d.mocap_pos[self.block_mocap[name]] = [x, y, HALF]
+        for i, (name, (_, _, start)) in enumerate(BLOCKS.items()):
+            self.d.mocap_pos[self.block_mocap[name]] = [*(start or parked(i)), HALF]
         self.d.mocap_pos[self.tray_mocap] = [*TRAY_START, 0]
         self.held = None
         self.events.clear()
@@ -175,6 +202,10 @@ class Plant:
         else:
             raise KeyError(name)
         mujoco.mj_forward(self.m, self.d)
+
+    @staticmethod
+    def in_ok(xy) -> bool:
+        return bool(np.all(np.abs(np.asarray(xy) - OK_ZONE["xy"]) < OK_ZONE["half"]))
 
     def tray_xy(self) -> np.ndarray:
         return self.d.mocap_pos[self.tray_mocap][:2].copy()
@@ -243,8 +274,10 @@ class Plant:
                 p = self.d.mocap_pos[mid]
                 blocks[name] = {"xy": [round(float(p[0]), 3), round(float(p[1]), 3)],
                                 "z": round(float(p[2]), 3), "held": self.held == name,
-                                "in_tray": self.in_tray(p[:2]) and self.held != name}
-            return {"blocks": blocks,
+                                "in_tray": self.in_tray(p[:2]) and self.held != name,
+                                "in_ok": self.in_ok(p[:2]) and self.held != name,
+                                "mark": SCENE_MARKS.get(name), "on_table": bool(abs(p[0]) < 1)}
+            return {"scene": SCENE_NAME, "blocks": blocks, "ok_zone": OK_ZONE,
                     "tray": {"xy": [round(float(v), 3) for v in self.tray_xy()], "half_size": TRAY_HALF},
                     "tip": [round(float(v), 3) for v in self.d.site("tip").xpos],
                     "gripper": round(float(self.d.qpos[self.qadr[5]]), 3),
@@ -335,7 +368,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--work-directory", type=Path, default=Path("/tmp/rua-station"))
     parser.add_argument("--port", type=int, default=8800)
+    parser.add_argument("--scene", choices=sorted(SCENES), default="blocks",
+                        help="blocks: the first practice; sorting: the parts-sorting demo job")
     args = parser.parse_args()
+    global BLOCKS, SCENE_NAME, SCENE_MARKS
+    BLOCKS, SCENE_NAME = SCENES[args.scene], args.scene
+    SCENE_MARKS = {name: ("red" if mark == RED_MARK else "blue" if mark == BLUE_MARK else None)
+                   for name, (_, mark, _) in BLOCKS.items()}
     plant = Plant()
     threading.Thread(target=serve_http, args=(plant, args.port), daemon=True).start()
     print(f"live view: http://127.0.0.1:{args.port}/live", flush=True)

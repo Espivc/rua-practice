@@ -49,10 +49,17 @@ def render_mat(dpi: int = DPI) -> Image.Image:
     zone = table["safe_box"]
     z0, z1 = at(zone["x"][1], zone["y"][1]), at(zone["x"][0], zone["y"][0])
     d.rectangle([z0, z1], fill=ZONE_FILL, outline=ZONE, width=mm(0.8))
-    d.text((z0[0] + mm(3), z0[1] + mm(2)), "WORK ZONE: the cube and the tray go inside this box",
+    d.text((z0[0] + mm(3), z0[1] + mm(2)), "WORK ZONE",
            fill=ZONE, font=font)
     d.text((z0[0] + mm(3), z1[1] - mm(7)), "The arm can only reach 13-23 cm in front of its base when pointing down",
            fill=QUIET, font=small)
+
+    # OK square: where good parts go in the sorting job
+    ok = table["ok_zone"]
+    o0 = at(ok["xy"][0] + ok["half"], ok["xy"][1] + ok["half"])
+    o1 = at(ok["xy"][0] - ok["half"], ok["xy"][1] - ok["half"])
+    d.rectangle([o0, o1], fill="white", outline=INK, width=mm(1.0))
+    d.text(((o0[0] + o1[0]) / 2, (o0[1] + o1[1]) / 2), "OK", fill=INK, font=big, anchor="mm")
 
     # base outline and turning axis
     base = mat["base_outline"]

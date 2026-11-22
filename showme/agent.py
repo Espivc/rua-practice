@@ -65,6 +65,8 @@ You have one object, `robo`:
   closed on nothing and has reopened). Point at the CENTRE of the part's top face.
 - robo.place_at(X, Y) -> puts down what it holds at that table position.
 - robo.ask_human(question) -> asks the person at the table; returns their answer as text.
+  Ask one clear question, e.g. "This part has a blue sticker I have not seen before:
+  should it go on the OK square or in the reject tray?"
 - robo.done(summary) -> ends the job. Call it only when a fresh photo shows the job is done.
 
 Rules:
@@ -97,7 +99,7 @@ class Robo:
     def __init__(self, robot: Robot, camera: OverheadCamera, loop: asyncio.AbstractEventLoop,
                  folder: Path, ask_human=None) -> None:
         self._robot, self._camera, self._loop, self._folder = robot, camera, loop, folder
-        self._ask_human = ask_human or (lambda q: input(f"\n[robot asks] {q}\n> "))
+        self._ask_human = ask_human
         self.photo: bytes | None = None
         self._map: TableMap | None = None
         self._size = (0, 0)
@@ -152,7 +154,13 @@ class Robo:
         self.summary = str(summary)
         raise JobDone(self.summary)
 
-    # simulator-only helper for the scripted stand-in brain (never shown to a model)
+    # simulator-only helpers for the scripted stand-in brain (never shown to a model)
+    def _fake_parts(self):
+        """Parts on the table that are not yet sorted, with their sticker, from the simulator."""
+        s = json.load(urllib.request.urlopen("http://127.0.0.1:8800/state", timeout=5))
+        return [(name, b["xy"], b["mark"]) for name, b in s["blocks"].items()
+                if b["on_table"] and not b["in_ok"] and not b["in_tray"]], s["ok_zone"]["xy"], s["tray"]["xy"]
+
     def _fake_find(self, colour):
         rgb = np.array(Image.open(io.BytesIO(self.photo)).convert("RGB"))
         found = _blob(rgb, colour)
@@ -190,6 +198,82 @@ def run_cell(code: str, robo: Robo, trusted: bool = False) -> tuple[str, bool]:
 def extract_code(reply: str) -> str | None:
     match = re.search(r"```(?:python)?\s*\n(.*?)```", reply, re.S)
     return match.group(1) if match else None
+
+
+# -- the agent page: watch the agent and answer its questions -----------------------
+PAGE_PORT = 8811
+
+
+class AgentPage:
+    """http://127.0.0.1:8811/agent shows the agent's steps and newest photo, and is where a
+    person answers robo.ask_human (typed, or spoken in Chrome/Edge). A typed answer in the
+    terminal also works."""
+
+    def __init__(self, port: int = PAGE_PORT) -> None:
+        import queue
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        self.turns: list[dict] = []
+        self.state = "starting"
+        self.question: str | None = None
+        self.answers: "queue.Queue[str]" = queue.Queue()
+        self.photo: bytes = b""
+        self.photo_n = 0
+        self.finished = False
+        page = (Path(__file__).parent / "agent.html").read_bytes()
+        me = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args) -> None:
+                pass
+
+            def _send(self, body: bytes, ctype: str) -> None:
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self) -> None:
+                path = self.path.split("?")[0]
+                if path in ("/", "/agent"):
+                    self._send(page, "text/html")
+                elif path == "/status":
+                    self._send(json.dumps({"state": me.state, "turns": me.turns, "question": me.question,
+                                           "photo": me.photo_n, "finished": me.finished}).encode(),
+                               "application/json")
+                elif path == "/photo.jpg":
+                    self._send(me.photo, "image/jpeg")
+                else:
+                    self.send_error(404)
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length) or b"{}") if length else {}
+                if self.path.startswith("/answer") and body.get("text"):
+                    me.answers.put(str(body["text"]))
+                self._send(b"{}", "application/json")
+
+        try:
+            server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        except OSError:
+            print(f"[agent] port {port} is busy: the agent page is off (answer in the terminal)", flush=True)
+            return
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        print(f"[agent] watch and answer at http://127.0.0.1:{port}/agent", flush=True)
+
+    def ask(self, question: str) -> str:
+        """Wait for an answer from the page or the terminal, whichever comes first."""
+        import sys
+        import threading
+        self.question = question
+        print(f"\n[robot asks] {question}\n(answer on the agent page, or type it here and press Enter)", flush=True)
+        if sys.stdin and sys.stdin.isatty():
+            threading.Thread(target=lambda: self.answers.put(sys.stdin.readline().strip()), daemon=True).start()
+        answer = self.answers.get()
+        self.question = None
+        return answer
 
 
 # -- brains ---------------------------------------------------------------------------
@@ -244,12 +328,15 @@ class FakeBrain:
 
     model = "fake-brain"
 
-    def __init__(self, task: dict) -> None:
-        self.colour = next(c for c in ("purple", "red", "green") if c in task["object"])
+    def __init__(self, task: dict | None, scene: str) -> None:
+        self.scene = scene
+        self.colour = next(c for c in ("purple", "red", "green") if c in task["object"]) if task else None
         self.step = 0
 
     def next_cell(self, text: str, images: list[bytes]) -> str:
         self.step += 1
+        if self.scene == "sorting":
+            return self._sorting_cell(text)
         if self.step == 1:
             return "Look at the table first.\n```python\nprint(robo.look())\n```"
         if "DONE_CHECK" in text:
@@ -267,33 +354,78 @@ class FakeBrain:
                 f"```")
 
 
+    def _sorting_cell(self, text: str) -> str:
+        if self.step == 1:
+            return "Rule from the demonstration: plain parts go on the OK square, red-marked parts in the tray.\n```python\nprint(robo.look())\n```"
+        if "ALL_SORTED" in text:
+            return "Everything is sorted.\n```python\nrobo.done('all parts sorted')\n```"
+        return ("Sort every part; ask about any sticker I have not seen.\n```python\n"
+                "parts, ok, tray = robo._fake_parts()\n"
+                "for name, xy, mark in parts:\n"
+                "    if mark is None:\n        where = ok\n"
+                "    elif mark == 'red':\n        where = tray\n"
+                "    else:\n"
+                "        answer = robo.ask_human(f'This part has a {mark} sticker I have not seen before: '\n"
+                "                                'should it go on the OK square or in the reject tray?')\n"
+                "        print('person said:', answer)\n"
+                "        where = tray if ('tray' in answer.lower() or 'reject' in answer.lower()) else ok\n"
+                "    print(name, 'holding' if robo.pick_at(*xy) else 'missed')\n"
+                "    robo.place_at(*where)\n"
+                "robo.look()\n"
+                "print('ALL_SORTED' if not robo._fake_parts()[0] else 'parts left')\n```")
+
+
 # -- the job ---------------------------------------------------------------------------
-def first_message(record: Path, task: dict) -> tuple[str, list[bytes]]:
-    events = last_demo(json.loads((record / "events.json").read_text())["events"])
-    marks = [(*e["pixel_in_before"], str(i + 1)) for i, e in enumerate(events) if "pixel_in_before" in e]
+def first_message(record: Path, task: dict | None) -> tuple[str, list[bytes]]:
+    """The demonstration as the model sees it: every grab-and-drop the person made (misses
+    are never recorded), marked G1/D1, G2/D2... on the before photo, plus the after photo."""
+    if not (record / "events.json").exists():  # taught by video: the rule, plus a few frames
+        frames = [f.read_bytes() for f in sorted(record.glob("frame_*.jpg"))]
+        text = (f"A person showed the job in a short video (frames attached: start, middle, end). "
+                f"The rule they showed: {task['rule']}\n"
+                f"Apply this rule to the table as it is now. Start with robo.look().")
+        return text, frames
+    events = json.loads((record / "events.json").read_text())["events"]
+    marks, pair = [], 0
+    for e in events:
+        if "pixel_in_before" not in e:
+            continue
+        pair += e["type"] == "pick"
+        marks.append((*e["pixel_in_before"], f"{'G' if e['type'] == 'pick' else 'D'}{pair}"))
     before = _mark((record / "before.jpg").read_bytes(), marks)
     after = (record / "after.jpg").read_bytes()
-    text = (f"A person just showed the job by hand. Image 1: the table BEFORE, with 1 where they grabbed "
-            f"and 2 where they put it down. Image 2: the table AFTER.\n"
-            f"Our reading of it: {task['task']} (pick: {task['object']}; place: {task['target']}).\n"
-            f"The scene may have changed since. Do the job now, starting with robo.look().")
+    text = (f"A person just showed the job by hand, {pair} grab-and-drop move(s). Image 1: the table BEFORE; "
+            f"G1 is where they grabbed first and D1 where they put it down, G2/D2 the second move, and so on. "
+            f"Image 2: the table AFTER.\n")
+    if task:
+        text += f"An earlier reading of the demonstration: {task['task']}.\n"
+    text += ("Work out the rule behind what they did, say it in one sentence, then apply it to the table "
+             "as it is now (it has changed since). Start with robo.look().")
     return text, [before, after]
 
 
 async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
                   max_turns: int = MAX_TURNS, ask_human=None) -> bool:
-    task = json.loads((record / "task.json").read_text())
-    brain = FakeBrain(task) if fake else ChatBrain()
+    task_file = record / "task.json"
+    task = json.loads(task_file.read_text()) if task_file.exists() else None
+    scene = "blocks"
+    if fake:
+        scene = json.load(urllib.request.urlopen("http://127.0.0.1:8800/state", timeout=5)).get("scene", "blocks")
+        if scene == "blocks" and task is None:
+            raise SystemExit("--fake-brain needs a task.json: run 'understand --fake-gemini' first.")
+    brain = FakeBrain(task, scene) if fake else ChatBrain()
     folder = record / f"agent_{datetime.now().strftime('%H%M%S')}"
     folder.mkdir(parents=True)
-    print(f"Agent ({brain.model}) on: {task['task']}\nRun saved in {folder}", flush=True)
+    print(f"Agent ({brain.model}) on record {record.name}\nRun saved in {folder}", flush=True)
     transcript: list[dict] = []
     finished = False
+    page = AgentPage()
     async with Robot.connect("show me once: agent") as robot:
         camera = OverheadCamera.from_name(camera_name, robot.station)
-        robo = Robo(robot, camera, asyncio.get_running_loop(), folder, ask_human)
+        robo = Robo(robot, camera, asyncio.get_running_loop(), folder, ask_human or page.ask)
         text, images = first_message(record, task)
         for turn in range(1, max_turns + 1):
+            page.state = f"step {turn}: thinking..."
             reply = await asyncio.to_thread(brain.next_cell, text, images)
             code = extract_code(reply)
             thought = reply.split("```")[0].strip()
@@ -303,13 +435,18 @@ async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
                 transcript.append({"turn": turn, "reply": reply, "output": "(no code)"})
                 continue
             print(code.rstrip(), flush=True)
+            page.state = f"step {turn}: running the code"
             photos_before = robo.photos_taken
             output, finished = await asyncio.to_thread(run_cell, code, robo, fake)
+            if robo.photo:
+                page.photo, page.photo_n = robo.photo, robo.photos_taken
             print(f">>> {output}", flush=True)
             transcript.append({"turn": turn, "thought": thought, "code": code, "output": output})
+            page.turns.append(transcript[-1])
             (folder / "transcript.json").write_text(json.dumps(transcript, indent=2))
             if finished:
                 print(f"\nDone: {robo.summary}")
+                page.state, page.finished = f"Done: {robo.summary}", True
                 break
             text = f"Output:\n{output}"
             images = []
@@ -318,6 +455,7 @@ async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
                 images = [robo.photo]
         else:
             print(f"\nStopped after {max_turns} turns without robo.done().")
+            page.state, page.finished = f"Stopped after {max_turns} steps", True
         await robot.park()
     (folder / "actions.txt").write_text("\n".join(robo.log) + "\n")
     return finished

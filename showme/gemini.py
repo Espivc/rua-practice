@@ -217,3 +217,54 @@ async def repeat(record: Path, camera_name: str = "sim", fake: bool = False) -> 
                 return True
     print("Gave up after 3 attempts")
     return False
+
+
+# -- teaching by video ------------------------------------------------------------------
+VIDEO_PROMPT = """This short video shows a person doing a job at a robot work table with their
+own hands, for example sorting parts. Work out the RULE behind what they did, so that a robot
+can apply it to new parts later, even when things are in different places.
+Answer only JSON:
+{"task": "<one short instruction>",
+ "rule": "<the rule in one or two sentences: which objects go where, and how to tell them apart>",
+ "object": "<what gets moved>", "target": "<where things go>"}"""
+
+
+def understand_video(video: Path, records: Path) -> Path:
+    """Gemini watches a phone clip of the job and writes the rule. Makes a new record folder
+    the agent can use (task.json with the rule, plus three frames from the clip)."""
+    import cv2
+    from google import genai
+    from google.genai import types
+    load_environment()
+    if not os.environ.get("GEMINI_API_KEY"):
+        raise SystemExit("No GEMINI_API_KEY in .env: video understanding needs Gemini.")
+    client = genai.Client()
+    print(f"Uploading {video.name} to Gemini...", flush=True)
+    uploaded = client.files.upload(file=str(video))
+    while uploaded.state and uploaded.state.name == "PROCESSING":
+        time.sleep(2)
+        uploaded = client.files.get(name=uploaded.name)
+    if uploaded.state and uploaded.state.name == "FAILED":
+        raise SystemExit("Gemini could not process the video. Try a shorter clip (under a minute), MP4.")
+    started = time.monotonic()
+    response = client.models.generate_content(
+        model=os.environ.get("GEMINI_MODEL", MODEL_DEFAULT), contents=[uploaded, VIDEO_PROMPT],
+        config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.0))
+    task = json.loads(response.text)
+    print(f"[gemini] watched the video in {time.monotonic() - started:.1f}s", flush=True)
+    folder = records / f"video-{time.strftime('%H%M%S')}"
+    folder.mkdir(parents=True)
+    task["source_video"] = video.name
+    (folder / "task.json").write_text(json.dumps(task, indent=2))
+    clip = cv2.VideoCapture(str(video))
+    frames = int(clip.get(cv2.CAP_PROP_FRAME_COUNT)) or 1
+    for i, at in enumerate((0.05, 0.5, 0.95), start=1):  # start, middle, end, for the agent to see
+        clip.set(cv2.CAP_PROP_POS_FRAMES, int(frames * at))
+        ok, frame = clip.read()
+        if ok:
+            cv2.imwrite(str(folder / f"frame_{i}.jpg"), cv2.resize(frame, (640, int(640 * frame.shape[0] / frame.shape[1]))))
+    clip.release()
+    (records / "latest.txt").write_text(folder.name)
+    print(f"Task: {task['task']}\nRule: {task['rule']}\nSaved as records/{folder.name}; now run the agent.")
+    return folder
+
