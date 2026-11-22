@@ -7,8 +7,9 @@ repeat:     Gemini looks at a fresh overhead photo, points at the object and the
             our code turns the points into table positions and RUA picks and drops.
             Gemini then checks the result in a new photo, and we retry up to 3 times.
 
-Set GEMINI_API_KEY in a .env file in this folder (it is never committed). Choose the model
-with GEMINI_MODEL (default gemini-4-argon). --fake-gemini answers from colours in the
+Set GEMINI_API_KEY in a .env file in this folder (it is never committed). Which Gemini 4 model
+does which step is set in showme/models.py: fast steps use gemini-4-hydrogen, working out the
+job uses gemini-4-carbon, both overridable in .env. --fake-gemini answers from colours in the
 image instead (simulator only), so the whole loop can be tested without a key.
 """
 
@@ -22,33 +23,78 @@ import numpy as np
 from hebbian_rua.client.environment import load_environment
 from PIL import Image, ImageDraw, ImageFont
 
+from showme import models
 from showme.camera import OverheadCamera
 from showme.skills import Robot, SkillError
 from showme.table import TableMap, in_safe_box
 
-MODEL_DEFAULT = "gemini-4-argon"
 ATTEMPTS = 3
 
 
 # -- talking to Gemini ------------------------------------------------------------
-async def ask(prompt: str, images: list[bytes]) -> dict:
-    """One Gemini call with images; the answer must be JSON."""
+def _client():
     from google import genai
-    from google.genai import types
 
     load_environment()
     if not os.environ.get("GEMINI_API_KEY"):
         raise SystemExit("No GEMINI_API_KEY. Put GEMINI_API_KEY=... in a .env file in the rua-practice folder.")
-    client = genai.Client()
+    return genai.Client()
+
+
+def _json_config():
+    from google.genai import types
+    return types.GenerateContentConfig(response_mime_type="application/json", temperature=0.0)
+
+
+def _skip_model(error, model: str, tried: list[str]) -> bool:
+    """After an API error: True to try the next model (the key can't use this one)."""
+    if not models.is_model_unavailable(error.code, str(error.message)):
+        return False
+    if model != tried[-1]:
+        models.mark_unavailable(model, str(error.message))
+        return True
+    raise SystemExit(f"Gemini refused {model}: {error.message}\nTurn on billing for the key in AI Studio, "
+                     "or use the event's credits.") from None
+
+
+def _call(role: str, generate, what: str):
+    """Run generate(model) with the role's model; if the key can't use that model, fall back
+    (showme/models.py). Any other error is raised as it is."""
+    from google.genai import errors
+
+    tried = models.candidates(role)
+    for model in tried:
+        started = time.monotonic()
+        try:
+            response = generate(model)
+        except errors.APIError as error:
+            if _skip_model(error, model, tried):
+                continue
+            raise
+        print(f"[gemini] {model} {what} in {time.monotonic() - started:.1f}s", flush=True)
+        return response
+    raise SystemExit("No Gemini model available to this key.")
+
+
+async def ask(prompt: str, images: list[bytes], role: str = models.FAST) -> dict:
+    """One Gemini call with images; the answer must be JSON. role: models.FAST or models.DEEP."""
+    from google.genai import errors, types
+
+    client = _client()
     parts = [types.Part.from_bytes(data=jpeg, mime_type="image/jpeg") for jpeg in images]
-    started = time.monotonic()
-    response = await client.aio.models.generate_content(
-        model=os.environ.get("GEMINI_MODEL", MODEL_DEFAULT),
-        contents=[*parts, prompt],
-        config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.0),
-    )
-    print(f"[gemini] answered in {time.monotonic() - started:.1f}s", flush=True)
-    return json.loads(response.text)
+    tried = models.candidates(role)
+    for model in tried:
+        started = time.monotonic()
+        try:
+            response = await client.aio.models.generate_content(
+                model=model, contents=[*parts, prompt], config=_json_config())
+        except errors.APIError as error:
+            if _skip_model(error, model, tried):
+                continue
+            raise
+        print(f"[gemini] {model} answered in {time.monotonic() - started:.1f}s", flush=True)
+        return json.loads(response.text)
+    raise SystemExit("No Gemini model available to this key.")
 
 
 UNDERSTAND_PROMPT = """You are watching a person teach a robot arm by demonstration.
@@ -171,7 +217,7 @@ async def understand(record: Path, camera_name: str = "sim", fake: bool = False)
     marks = [(*e["pixel_in_before"], str(i + 1)) for i, e in enumerate(events) if "pixel_in_before" in e]
     marked = _mark(before, marks)
     (record / "before_marked.jpg").write_bytes(marked)
-    task = fake_understand(before, events) if fake else await ask(UNDERSTAND_PROMPT, [marked, after])
+    task = fake_understand(before, events) if fake else await ask(UNDERSTAND_PROMPT, [marked, after], models.DEEP)
     (record / "task.json").write_text(json.dumps(task, indent=2))
     print(f"Task: {task['task']}\n  pick:  {task['object']}\n  place: {task['target']}")
     return task
@@ -233,12 +279,7 @@ def understand_video(video: Path, records: Path) -> Path:
     """Gemini watches a phone clip of the job and writes the rule. Makes a new record folder
     the agent can use (task.json with the rule, plus three frames from the clip)."""
     import cv2
-    from google import genai
-    from google.genai import types
-    load_environment()
-    if not os.environ.get("GEMINI_API_KEY"):
-        raise SystemExit("No GEMINI_API_KEY in .env: video understanding needs Gemini.")
-    client = genai.Client()
+    client = _client()
     print(f"Uploading {video.name} to Gemini...", flush=True)
     uploaded = client.files.upload(file=str(video))
     while uploaded.state and uploaded.state.name == "PROCESSING":
@@ -246,12 +287,9 @@ def understand_video(video: Path, records: Path) -> Path:
         uploaded = client.files.get(name=uploaded.name)
     if uploaded.state and uploaded.state.name == "FAILED":
         raise SystemExit("Gemini could not process the video. Try a shorter clip (under a minute), MP4.")
-    started = time.monotonic()
-    response = client.models.generate_content(
-        model=os.environ.get("GEMINI_MODEL", MODEL_DEFAULT), contents=[uploaded, VIDEO_PROMPT],
-        config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.0))
+    response = _call(models.DEEP, lambda model: client.models.generate_content(
+        model=model, contents=[uploaded, VIDEO_PROMPT], config=_json_config()), "watched the video")
     task = json.loads(response.text)
-    print(f"[gemini] watched the video in {time.monotonic() - started:.1f}s", flush=True)
     folder = records / f"video-{time.strftime('%H%M%S')}"
     folder.mkdir(parents=True)
     task["source_video"] = video.name

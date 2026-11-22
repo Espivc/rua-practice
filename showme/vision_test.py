@@ -60,11 +60,9 @@ def _fake_objects(tm: TableMap, table: dict) -> dict:
     """Simulator only: what a perfect detector would say, from the simulator's state."""
     state = json.load(urllib.request.urlopen("http://127.0.0.1:8800/state", timeout=5))
     h = table["block_height"]
-    k = 1 - h / tm.camera_height
-    cx, cy = tm.camera_xy
 
-    def seen(x, y):  # where the top of a part at (x, y) appears on the table plane
-        u, v = tm.table_to_pixel(cx + (x - cx) / k, cy + (y - cy) / k)
+    def seen(x, y):  # where the top of a part at (x, y) appears, as Gemini's [y, x] on 0-1000
+        u, v = tm.table_to_pixel_at(x, y, h)
         return [v / tm.height * 1000, u / tm.width * 1000]
 
     objects = []

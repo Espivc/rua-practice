@@ -128,6 +128,8 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=1, help="eval: random seed (same seed = same tables)")
     parser.add_argument("--odd-every", type=int, default=3, help="eval: every Nth run includes the unknown part (0 = never)")
     parser.add_argument("--yes", action="store_true", help="calibrate-arm: save the result without asking (simulator)")
+    parser.add_argument("--approve-plans", action="store_true",
+                        help="agent: wait for a person's OK on each plan before the arm moves")
     parser.add_argument("--practice-mat", action="store_true",
                         help="vision-test: use the A4 practice mat (mat_A4_practice.pdf) instead of the A3 mat")
     parser.add_argument("--odd", action="store_true", help="sim-demo, sorting scene: the judge adds a part never seen before")
@@ -153,7 +155,8 @@ def main() -> None:
     elif args.step == "agent":
         from showme.agent import run_job
         record = args.record or (RECORDS / "latest.txt").read_text().strip()
-        asyncio.run(run_job(RECORDS / record, args.camera, fake=args.fake_brain, max_turns=args.max_turns))
+        asyncio.run(run_job(RECORDS / record, args.camera, fake=args.fake_brain, max_turns=args.max_turns,
+                            approve_plans=args.approve_plans))
     elif args.step == "understand" and args.video:
         from showme import gemini
         gemini.understand_video(args.video, RECORDS)

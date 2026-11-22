@@ -97,6 +97,13 @@ class TableMap:
     def table_to_pixel(self, x: float, y: float) -> tuple[float, float]:
         return _apply(self.to_pixel, x, y)
 
+    def table_to_pixel_at(self, x: float, y: float, height: float = 0.0) -> tuple[float, float]:
+        """Pixel where a point `height` above table position (x, y) appears in the photo: the
+        reverse of pixel_to_table, so the top of a part is drawn where the camera sees it."""
+        k = 1 - height / self.camera_height
+        cx, cy = self.camera_xy
+        return self.table_to_pixel(cx + (x - cx) / k, cy + (y - cy) / k)
+
     def point_to_table(self, point_yx_1000: list[float], object_height: float = 0.0) -> tuple[float, float]:
         """Gemini's [y, x] point, each 0-1000 across the image, to a table position."""
         y, x = point_yx_1000
