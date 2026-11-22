@@ -29,6 +29,7 @@ RECORDS = Path(__file__).resolve().parent.parent / "records"
 RATE_HZ = 10
 STREAM_SPEED = 1.2  # rad/s while following
 SMOOTHING = 0.35  # 0..1, share of each new hand reading taken (lower = smoother, slower)
+STREAM_MAX_S = 8.0  # restart the joint stream this often (see Mirror.run)
 HAND_TIMEOUT = 0.6  # s without a reading = hand lost: the arm holds still
 EDGE = 0.2  # hand positions within 20% of the image edge map to the safe box edge
 
@@ -65,6 +66,7 @@ class Mirror:
         self.box = robot.table["safe_box"]
         self.hover = robot.table["table_z"] + robot.table["hover_height"]
         self.stream_id: str | None = None
+        self.stream_started = 0.0
         self.target: tuple[float, float] | None = None
         self.seen_pinches = 0
         self.holding = False
@@ -95,6 +97,7 @@ class Mirror:
             return
         if self.stream_id is None:
             self.stream_id = answer.records[0].record.command_id
+            self.stream_started = time.monotonic()
 
     async def end_stream(self, x: float, y: float) -> None:
         """Steer the stream onto (x, y), wait for the arm to get there, then let the stream end.
@@ -189,12 +192,20 @@ class Mirror:
                         self.seen_pinches = hand["pinches"]
                         await self.grab_or_drop()
                     else:
+                        if self.stream_id and time.monotonic() - self.stream_started > STREAM_MAX_S:
+                            # RUA 0.1.2's station crashes when one joint stream runs for about
+                            # 20 s (found in testing), so settle and start a fresh stream well
+                            # before that. The arm pauses for a moment; nothing else changes.
+                            await self.end_stream(x, y)
                         await self.stream_to(x, y)
                 elif self.stream_id is not None:
                     self.stream_id = None  # hand lost: stop sending; RUA ends the stream and holds
             except SkillError as error:
                 self.stream_id = None
-                self.say(f"move failed: {error}")
+                if str(error).startswith("missed"):  # a pinch over empty table: not part of the show
+                    self.say("missed: nothing grabbed. Move right over the block and pinch again")
+                else:
+                    self.say(f"move failed: {error}")
             await asyncio.sleep(max(0.0, 1 / RATE_HZ - (time.monotonic() - started)))
 
 

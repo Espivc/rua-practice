@@ -25,7 +25,7 @@ Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapor
 
 🔎 **Works after things move.** Move the block, move the tray: Gemini finds them again, and a printed ArUco mat turns camera pixels into table positions to the millimetre.
 
-✅ **Checks its own work.** After each attempt Gemini looks at the table; if the task isn't done, the arm looks again and retries.
+✅ **Checks its own work.** A grip check notices when the jaws closed on nothing, so a missed grab is never learned or counted. After each attempt Gemini looks at the table; if the task isn't done, the arm looks again and retries.
 
 🛡️ **Safe by design.** Every move goes through Hebbian's RUA SDK with reach checks, a fixed work zone and a parked pose that keeps the camera's view clear.
 
@@ -87,7 +87,7 @@ No Gemini key yet? Add `--fake-gemini` to steps 4 and 5: a colour detector stand
 1. Open http://127.0.0.1:8810/hand in Chrome or Edge and allow the camera.
 2. Press **Start show** (or tick **Voice** and say "start"). The arm parks and the "before" photo is taken.
 3. Hold one hand up to the webcam. The gripper follows it: left and right are left and right; raising your hand moves the gripper away from the base.
-4. Hold the gripper over a block and **pinch** your thumb and index finger to grab it. Move to the tray and pinch again to drop it.
+4. Hold the gripper over a block and **pinch** your thumb and index finger to grab it. Move to the tray and pinch again to drop it. A pinch over empty table just reopens the gripper ("missed"); it is not recorded, so try again as often as you like. The robot learns from your last grab and drop.
 5. Press **Stop show** (or say "stop"). The "after" photo and the Show record are saved in `records/`.
 
 </details>
@@ -158,7 +158,6 @@ sim.py, press_test.py  An earlier practice task: pressing buttons on a pump pane
 ## Roadmap
 
 - Check where the real arm sits by touching printed crosshairs, and correct the offset.
-- Detect a missed grip from the gripper's closing position, and retry.
 - Retry and clear messages when Gemini is busy or out of quota.
 - Multi-step demonstrations ("sort the blocks by colour").
 

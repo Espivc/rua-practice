@@ -56,6 +56,8 @@
   "grasp_height": 0.02,
   "hover_height": 0.06,
   "drop_height": 0.06,
+  "grip_empty_below": 0.08,
+  "_grip_note": "After closing, a gripper opening below grip_empty_below (0 closed, 1 open) means it grabbed nothing. Simulator: empty 0.00, holding a 4 cm block 0.23. On the real arm, close on a cube and on nothing, and set this halfway.",
   "safe_box": {
     "x": [
       0.13,

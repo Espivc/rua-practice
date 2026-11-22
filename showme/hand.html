@@ -25,8 +25,9 @@ import {FilesetResolver, HandLandmarker} from "https://cdn.jsdelivr.net/npm/@med
 
 const msg = document.getElementById("msg"), video = document.getElementById("v");
 const canvas = document.getElementById("c"), ctx = canvas.getContext("2d");
-const PINCH_ON = 0.30, PINCH_OFF = 0.45;  // thumb-index gap, as a share of hand size
-let pinched = false, pinches = 0, lastPost = 0;
+const PINCH_ON = 0.25, PINCH_OFF = 0.45;  // thumb-index gap, as a share of hand size
+const PINCH_FRAMES = 4;  // the gap must stay small this many frames in a row (~0.15 s): no accidental pinches
+let pinched = false, pinches = 0, lastPost = 0, closeFrames = 0;
 
 document.getElementById("start").onclick = () => fetch("/show/start", {method: "POST"});
 document.getElementById("stop").onclick = () => fetch("/show/stop", {method: "POST"});
@@ -66,7 +67,8 @@ try {
     if (hand) {
       const palm = hand[9];  // base of the middle finger: steadier than a fingertip
       const gap = dist(hand[4], hand[8]) / dist(hand[0], hand[9]);
-      if (!pinched && gap < PINCH_ON) { pinched = true; pinches += 1; }
+      closeFrames = gap < PINCH_ON ? closeFrames + 1 : 0;
+      if (!pinched && closeFrames >= PINCH_FRAMES) { pinched = true; pinches += 1; }
       else if (pinched && gap > PINCH_OFF) { pinched = false; }
       body = {visible: true, x: palm.x, y: palm.y, pinches};
       ctx.fillStyle = pinched ? "#ff5252" : "#69f0ae";  // draw mirrored, like the video
@@ -114,6 +116,7 @@ try {
     if (s.message !== lastMessage) {
       if (s.message.startsWith("showing") && !lastMessage.startsWith("showing")) say("I'm watching. Show me.");
       if (s.message.startsWith("saved")) say("Thanks. I saved what you showed me.");
+      if (s.message.startsWith("missed")) say("Missed. Try again.");
       lastMessage = s.message;
     }
   };
