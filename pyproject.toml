@@ -1,7 +1,7 @@
 [project]
 name = "rua-practice"
 version = "0.1.0"
-description = "Add your description here"
+description = "Show me once: teach an SO-101 arm a task by hand; Gemini 4 and Hebbian RUA repeat it"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

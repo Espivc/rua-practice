@@ -1,92 +1,177 @@
-# RUA practice: "Show me once"
+<p align="center">
+  <img alt="A simulated SO-101 arm carrying a purple block over a tray on the printed A3 mat" src="./media/readme/hero.jpg" width="420px">
+</p>
 
-Practice code for the Hebbian x Google DeepMind RUA hackathon (29 Nov 2026). You show an SO-101 arm a task with your hand (it copies you live), then Gemini repeats the task on its own, even after the objects are moved. Everything runs in a MuJoCo simulator today; the same code is meant for the real arm on the day.
+<h1 align="center">Show me once</h1>
 
-## 1. Set up (once, about 15 minutes)
+<p align="center"><b>Teach a robot arm a task by doing it once with your hand. It understands what you did, and repeats it, even after the scene has changed.</b></p>
 
-You need a Mac with Apple silicon (macOS 14+), Linux x86-64, or Windows with **Ubuntu 24.04 in WSL2**. On Windows, run every command below inside the Ubuntu terminal, and open the web pages in your normal Windows browser.
+<div align="center">
 
-1. Install uv (Python project manager):
-   ```
-   curl -LsSf https://astral.sh/uv/install.sh | sh
-   source $HOME/.local/bin/env
-   ```
-2. Get the code. The repo is private: accept the GitHub invite first, then:
-   ```
-   git clone https://github.com/Espivc/rua-practice.git
-   cd rua-practice
-   git checkout show-me-once
-   uv sync
-   ```
-   If `git clone` asks for a password, run `gh auth login` first, or clone with the GitHub Desktop app.
-3. Gemini key (only for steps 4 and 5 below): make a free key at [Google AI Studio](https://aistudio.google.com), then:
-   ```
-   cp .env.example .env
-   ```
-   and replace `paste-your-key-here` in `.env` with your key. `.env` is never uploaded to GitHub.
+[![Hebbian RUA SDK](https://img.shields.io/badge/Hebbian-RUA%20SDK%200.1.2-6f42c1)](https://github.com/Hebbian-Robotics/rua)
+[![Gemini 4](https://img.shields.io/badge/Google-Gemini%204-4285F4?logo=googlegemini&logoColor=white)](https://ai.google.dev)
+[![SO-101](https://img.shields.io/badge/arm-SO--101-FFD21E)](https://huggingface.co/docs/lerobot/so101)
+[![MuJoCo](https://img.shields.io/badge/sim-MuJoCo%204-1f6feb)](https://mujoco.org)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
+[![Platforms](https://img.shields.io/badge/runs%20on-macOS%20%7C%20Linux%20%7C%20Windows%20(WSL2)-555)](#quick-start)
 
-## 2. Start the simulator
+</div>
 
+Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapore, 29 Nov 2026).
+
+✋ **Show, don't program.** A webcam tracks your hand and the arm mirrors it live. Pinch to grab, pinch again to drop.
+
+🧠 **Understand, not replay.** Gemini 4 looks at the before and after photos and names the task ("put the purple block in the tray"), so the robot learns the *goal*, not a recording of joint angles.
+
+🔎 **Works after things move.** Move the block, move the tray: Gemini finds them again, and a printed ArUco mat turns camera pixels into table positions to the millimetre.
+
+✅ **Checks its own work.** After each attempt Gemini looks at the table; if the task isn't done, the arm looks again and retries.
+
+🛡️ **Safe by design.** Every move goes through Hebbian's RUA SDK with reach checks, a fixed work zone and a parked pose that keeps the camera's view clear.
+
+🔊 **Optional voice.** The robot can narrate what it's doing and take "start" / "stop" by voice while your hand is busy.
+
+## Demo
+
+<p align="center">
+  <img alt="Full demo in the simulator: show by hand, understand, the block is moved, the arm repeats the task" src="./media/readme/demo.gif" width="800px">
+  <br><sub>The whole loop in the simulator (about 3× speed). Left: the overhead camera Gemini sees. Right: side view.</sub>
+</p>
+
+## How it works
+
+<p align="center">
+  <img alt="Show, understand, find, do and check" src="./media/readme/how_it_works.svg" width="900px">
+</p>
+
+1. **Show.** The browser tracks your hand with MediaPipe and streams it to the arm through RUA about 10 times a second. Each pinch is logged with where it happened, and the overhead camera takes a photo before and after.
+2. **Understand.** Gemini 4 gets both photos with the grab and drop spots marked, and answers in JSON: the task, the object, the target.
+3. **Find.** For every attempt Gemini points at the object and the target in a fresh overhead photo. The four ArUco markers on the mat give a pixel-to-table homography, with a correction for the object's height.
+4. **Do and check.** RUA picks with the gripper pointing straight down and places it on the target, then parks. Gemini checks the result; up to 3 attempts.
+
+## Quick start
+
+Runs fully in simulation: no arm needed. You need a Mac with Apple silicon, Linux x86-64, or Windows with Ubuntu 24.04 in WSL2 (run the commands in the Ubuntu terminal and open the pages in your Windows browser).
+
+```bash
+# 1. Install uv (Python project manager)
+curl -LsSf https://astral.sh/uv/install.sh | sh && source $HOME/.local/bin/env
+
+# 2. Get the code
+git clone https://github.com/Espivc/rua-practice.git
+cd rua-practice
+uv sync
+
+# 3. Optional: your Gemini key (free at https://aistudio.google.com)
+cp .env.example .env        # then paste the key into .env; it is never uploaded
+
+# 4. Start the RUA station and the simulator
+./start.sh show             # wait for READY, then open http://127.0.0.1:8800/live
 ```
-./start.sh show
-```
 
-Wait for `READY`, then open http://127.0.0.1:8800/live: the overhead camera (left) and a front view (right). Run `./start.sh show` again whenever something gets stuck.
-
-## 3. Try each step
-
-Run these in a **second** terminal tab, inside the `rua-practice` folder. Only one of them can move the arm at a time: stop the previous one with Ctrl+C before starting the next.
+Then, in a second terminal:
 
 | Step | Command | What you should see |
 | --- | --- | --- |
-| 1. Camera check | `uv run python show_me_once.py calibrate` | `records/calibration.jpg`: yellow squares on the 4 black-and-white markers, a blue box around the work zone |
-| 2. Pick test | `uv run python show_me_once.py pick-test` | The arm puts all 3 blocks in the tray; 3 lines ending in `yes` |
-| 3. Show (mirror) | `uv run python show_me_once.py mirror` | See "Mirror mode" below |
-| 4. Understand | `uv run python show_me_once.py understand` | One line like `Task: Put the purple block in the blue tray` |
+| 1. Camera check | `uv run python show_me_once.py calibrate` | `records/calibration.jpg`: yellow squares on the 4 markers, a blue box around the work zone |
+| 2. Pick test | `uv run python show_me_once.py pick-test` | The arm puts all 3 blocks in the tray |
+| 3. Show | `uv run python show_me_once.py mirror` | Open http://127.0.0.1:8810/hand and show the task with your hand |
+| 4. Understand | `uv run python show_me_once.py understand` | `Task: Put the purple block in the blue tray` |
 | 5. Repeat | `uv run python show_me_once.py do` | The arm repeats the task; `done: True` |
 
-Before step 2 or 5, reset the scene with `curl -X POST 127.0.0.1:8800/reset`. To play judge before step 5, move a block somewhere new: `curl -X POST 127.0.0.1:8800/move -d '{"name":"purple","x":0.20,"y":0.0}'`. Blocks and the tray must stay inside the blue box (x 0.13 to 0.23, y -0.13 to 0.13).
+No Gemini key yet? Add `--fake-gemini` to steps 4 and 5: a colour detector stands in so you can test everything else. Only one command can drive the arm at a time, so stop the previous one with Ctrl+C.
 
-**No Gemini key yet?** Add `--fake-gemini` to steps 4 and 5. A colour detector stands in for Gemini, so you can test everything else.
+<details>
+<summary><b>Showing a task with your hand (mirror mode)</b></summary>
 
-### Mirror mode
+1. Open http://127.0.0.1:8810/hand in Chrome or Edge and allow the camera.
+2. Press **Start show** (or tick **Voice** and say "start"). The arm parks and the "before" photo is taken.
+3. Hold one hand up to the webcam. The gripper follows it: left and right are left and right; raising your hand moves the gripper away from the base.
+4. Hold the gripper over a block and **pinch** your thumb and index finger to grab it. Move to the tray and pinch again to drop it.
+5. Press **Stop show** (or say "stop"). The "after" photo and the Show record are saved in `records/`.
 
-1. Open http://127.0.0.1:8810/hand and allow the camera. The hand model loads from Google's servers, so you need internet.
-2. Press **Start show**. The arm parks and takes a "before" photo.
-3. Hold one hand up in front of your laptop camera. The gripper follows it above the table: right and left on screen are right and left in the overhead view; up is away from the arm.
-4. Hold the gripper over a block and **pinch** thumb and index finger: the arm grabs it. Move to the tray and pinch again: it drops it.
-5. Press **Stop show**. The arm parks, takes an "after" photo, and saves the Show record in `records/`.
-6. Press Ctrl+C in the mirror tab, then run steps 4 and 5.
+</details>
 
-## 4. Tell us how it went
+<details>
+<summary><b>Playing the judge: change the scene before step 5</b></summary>
 
-Open an issue at https://github.com/Espivc/rua-practice/issues with:
-- your computer (Mac / Windows + WSL / Linux),
-- which step, what you expected and what happened,
-- a screenshot, and the last lines of `logs/sim.log` and `logs/station.log` if something failed.
+```bash
+curl -X POST 127.0.0.1:8800/reset                                         # everything back to the start
+curl -X POST 127.0.0.1:8800/move -d '{"name":"purple","x":0.15,"y":0.06}'  # move a block
+curl -X POST 127.0.0.1:8800/move -d '{"name":"tray","x":0.17,"y":-0.06}'   # move the tray
+```
 
-Ideas and "this felt awkward" notes are just as useful as bugs.
+Keep blocks and the tray inside the work zone: x 0.13 to 0.23 m, y −0.13 to 0.13 m.
 
-## Good to know
+</details>
 
-- **The arm's reach is small when pointing straight down:** it can only hover about 6 cm above the table, between 13 and 23 cm in front of its base. That is why the work area is small. It is the real SO-101's geometry, not a simulator limit.
-- **Grasping in the simulator is simplified:** a block sticks to the jaws when they close around it and drops when they open. RUA, the arm's motion, the cameras and Gemini are real.
-- **The earlier pump-panel practice is still here:** `./start.sh` (no `show`) and `uv run python press_test.py`.
-- **The printed mat:** `mat_A3.pdf` is the real-world version of the simulator's mat. Print it in black and white on A3 matte paper at 100% / actual size (check the 10 cm bar), tape it flat, and stand the arm's base on the printed outline. The 4 ArUco markers (black-and-white squares the camera finds by ID; it needs only 2, so the arm may hide some), the work zone and the base are then exactly where `table.json` says, so nothing needs measuring. Regenerate it with `uv run python print_mat.py` if `table.json` changes.
-- **Voice (optional add-on, off by default):** tick "Voice" on the hand page. The robot then talks through the computer's speaker ("Got it", "Dropped it") and you can say "start" or "stop" instead of clicking, handy while your hand is busy showing. Voice commands need Chrome or Edge; in a noisy hall keep using the buttons. Untick it and nothing else changes.
-- **Gemini key returns 403:** Google rejects keys with no restriction. In AI Studio, set an API restriction on the key (Generative Language API). Tip from the goof-e SO-101 project.
-- **Real arm (later):** mount the overhead camera about 62 cm above the mat, looking straight down, with the arm at the bottom of the image. Start RUA with the camera (`--camera table=0`), add `--camera table` to the commands above, and run `calibrate` first. If the camera height differs, put the measured height in `table.json` (`camera_height`).
+## Hardware for the real arm
 
-## What is where
-
-| File | What it does |
+| Part | Notes |
 | --- | --- |
-| `show_sim.py` | The simulator: arm, mat, blocks, tray, cameras; serves the live view and scene state on port 8800 |
-| `show_me_once.py` | The commands in the table above |
-| `showme/table.py` | Finds the 4 ArUco markers in the overhead photo and turns pixels into table positions |
-| `showme/skills.py` | `park`, `hover`, `pick_at`, `drop_at` on top of Hebbian's RUA SDK |
-| `showme/mirror.py`, `showme/hand.html` | Mirror mode: hand tracking in the browser, streaming to the arm, the Show record |
-| `showme/gemini.py` | Gemini: understand the Show record, point at objects, check the result |
-| `table.json` | Table layout and heights: the one source for the simulator, the code and the printed mat |
-| `print_mat.py`, `mat_A3.pdf` | The printable A3 mat with the 4 markers, the work zone and the arm's base outline |
-| `sim.py`, `press_test.py` | The earlier pump-panel practice |
+| [SO-101](https://huggingface.co/docs/lerobot/so101) follower arm | Provided at the hackathon, one per team. Driven through Hebbian's RUA station. |
+| 1080p USB webcam on a clamp or boom arm | About 62 cm above the mat, looking straight down, with the arm at the bottom of the image. |
+| Laptop webcam | For hand tracking in mirror mode. |
+| Printed A3 mat | `mat_A3.pdf`, black and white, at 100% scale. |
+| Foam cubes, 3–4 cm | Light and easy to grip. |
+| Low tray, about 11 cm square | Walls under 3 cm: the arm hovers at most about 6 cm above the table. |
+| Optional: small USB or Bluetooth speaker | For the voice add-on in a noisy hall. |
+
+## The printed mat
+
+<p align="center">
+  <img alt="The A3 mat: four ArUco markers, the work zone and the arm's base outline" src="./media/readme/mat.png" width="560px">
+</p>
+
+`mat_A3.pdf` is the real-world twin of the simulator's mat: the simulator textures its table with the very same image. Print it in black and white on A3 at 100% (the bar must measure 10 cm), tape it flat and stand the arm's base on the dashed outline. The work zone and the four markers are then exactly where `table.json` says, so nothing needs measuring. The camera needs only 2 of the 4 markers, so the arm may hide some. Regenerate the mat with `uv run python print_mat.py` if `table.json` changes.
+
+To use a real overhead camera, start RUA with `--camera table=0`, add `--camera table` to the commands above and run `calibrate` first. If your camera height differs, put it in `table.json` (`camera_height`).
+
+<details>
+<summary><b>Project layout</b></summary>
+
+```
+show_me_once.py      The command line: calibrate, pick-test, mirror, understand, do
+showme/
+  skills.py          park, hover, pick_at, drop_at on top of Hebbian's RUA SDK, with reach checks
+  mirror.py          Mirror mode: hand → arm streaming, pinch to grab/drop, the Show record
+  hand.html          Browser page: MediaPipe hand tracking, overhead view, optional voice
+  gemini.py          Gemini 4: understand the Show record, point at objects, check the result
+  table.py           ArUco markers → pixel-to-table homography, with height correction
+  camera.py          Overhead camera: the simulator, or a real camera through RUA
+show_sim.py          MuJoCo simulator: arm, mat, blocks, tray, cameras, scene API on :8800
+table.json           Table layout: the one source for the simulator, the code and the mat
+print_mat.py         Makes mat_A3.pdf from table.json
+start.sh             Starts the RUA station and a simulator
+sim.py, press_test.py  An earlier practice task: pressing buttons on a pump panel
+```
+
+</details>
+
+## Limitations
+
+- **Small reach pointing down.** The SO-101 can only hover about 6 cm above the table, between 13 and 23 cm in front of its base. That sets the work zone and the tray height.
+- **Simplified grasping in the simulator.** A block sticks to the jaws when they close around it. Real foam cubes can slip, so the real arm still needs grip tuning.
+- **2D understanding.** Gemini reasons from a top-down photo; heights come from `table.json`, not from depth sensing.
+- **One object per task** for now: pick one thing, place it in one target.
+
+## Roadmap
+
+- Check where the real arm sits by touching printed crosshairs, and correct the offset.
+- Detect a missed grip from the gripper's closing position, and retry.
+- Retry and clear messages when Gemini is busy or out of quota.
+- Multi-step demonstrations ("sort the blocks by colour").
+
+## Troubleshooting
+
+- **Gemini returns 403:** Google rejects API keys with no restriction. In AI Studio, add an API restriction to the key (Generative Language API).
+- **"Only one program can move the arm at a time":** stop the other command with Ctrl+C, wait a few seconds, try again.
+- **Something stuck:** run `./start.sh show` again; it restarts the station and the simulator.
+- **Found a bug or an idea?** Open an [issue](https://github.com/Espivc/rua-practice/issues) with your computer, the step, a screenshot and the last lines of `logs/sim.log` and `logs/station.log`.
+
+## Acknowledgements
+
+- [Hebbian Robotics](https://github.com/Hebbian-Robotics/rua) for the RUA SDK, and Google DeepMind for Gemini.
+- [LeRobot](https://huggingface.co/docs/lerobot/so101) for the SO-101 arm.
+- [goof-e](https://github.com/pjoshi30/goof-e), an open-source SO-101 desk robot, for the idea of a printed ArUco mat and practical lessons on real-arm calibration and gripping.
+- [MediaPipe](https://ai.google.dev/edge/mediapipe) for hand tracking, and [MuJoCo](https://mujoco.org) for simulation.
