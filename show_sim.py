@@ -6,6 +6,7 @@ and serves two cameras plus the scene state on http://127.0.0.1:8800:
   /live               both cameras and the scene state, refreshing
   /frame/top.jpg      overhead camera (what Gemini and the pixel-to-table code use)
   /frame/front.jpg    a front view for videos
+  /frame/close.jpg    a close-up of the gripper, for videos
   /state              JSON: blocks, tray, tip, gripper, pick/drop events
   POST /reset         put everything back where it started
   POST /move          {"name": "purple", "x": 0.2, "y": 0.05}: move a block or the tray
@@ -67,10 +68,14 @@ BLOCKS = SCENES["blocks"]  # chosen with --scene in main()
 OK_ZONE = TABLE["ok_zone"]
 SCENE_NAME, SCENE_MARKS = "blocks", {}
 TRAY_START, TRAY_HALF, TRAY_WALL = (0.18, -0.08), 0.055, 0.025  # 11 cm square, walls under 3 cm
-CLOSE_BELOW, OPEN_ABOVE = 0.35, 0.6  # gripper angles (rad) that count as closed / open
-JAW_STOP = CLOSE_BELOW - 0.01  # a held block stops the jaws here, like a real cube would
+# Gripper angles (rad). Measured from the SO-101 meshes: with the part held between the jaws
+# (fixed jaw face + 3 mm, 4 cm part), the moving jaw touches it at about 0.57 rad.
+JAW_STOP = 0.57  # a held part stops the jaws here, as a real part would
+CLOSE_BELOW, OPEN_ABOVE = JAW_STOP + 0.01, 0.65  # closing past this grabs; opening past this lets go
+GRASP_OFFSET = TABLE["grasp_offset"]  # middle of the jaws, from the fixed jaw face (the tool point)
 TOP_CAMERA = (*TABLE["camera_xy"], TABLE["camera_height"])
 FRONT_CAMERA = (0.62, -0.30, 0.40)
+CLOSE_CAMERA = (0.42, 0.06, 0.12)  # close-up of the gripper over the work zone
 
 
 def parked(i: int) -> tuple[float, float]:
@@ -160,6 +165,10 @@ def build_model() -> mujoco.MjModel:
     front.name = "front"
     front.alt.type = mujoco.mjtOrientation.mjORIENTATION_XYAXES
     front.alt.xyaxes = look_at(FRONT_CAMERA, (0.16, 0.0, 0.04))
+    close = w.add_camera(pos=list(CLOSE_CAMERA), fovy=40)
+    close.name = "close"
+    close.alt.type = mujoco.mjtOrientation.mjORIENTATION_XYAXES
+    close.alt.xyaxes = look_at(CLOSE_CAMERA, (0.16, 0.01, 0.05))
     return spec.compile()
 
 
@@ -171,6 +180,7 @@ class Plant:
         self.vadr = [self.m.joint(n).dofadr[0] for n in JOINTS]
         self.block_mocap = {n: self.m.body(f"block_{n}").mocapid[0] for n in BLOCKS}
         self.tray_mocap = self.m.body("tray").mocapid[0]
+        self.gripper_body = self.m.body("gripper_link").id
         self.lock = threading.Lock()
         self.held: str | None = None
         self.held_offset = np.zeros(3)
@@ -213,11 +223,16 @@ class Plant:
     def in_tray(self, xy: np.ndarray, margin: float = 0.0) -> bool:
         return bool(np.all(np.abs(xy - self.tray_xy()) < TRAY_HALF - margin))
 
+    def _jaw_middle(self) -> np.ndarray:
+        """The point between the jaws: the tool point (fixed jaw face) moved toward the moving jaw."""
+        closing = self.d.xmat[self.gripper_body].reshape(3, 3)[:, 0]  # gripper link +x
+        return self.d.site("tip").xpos + GRASP_OFFSET * closing
+
     def _grasp_logic(self) -> None:
-        tip = self.d.site("tip").xpos.copy()
+        tip = self._jaw_middle()
         g = float(self.d.qpos[self.qadr[5]])
         if self.held is None and g < CLOSE_BELOW <= self.last_gripper:
-            best, best_d = None, 0.03
+            best, best_d = None, 0.012  # the part's centre must be between the jaws
             for name, mid in self.block_mocap.items():
                 p = self.d.mocap_pos[mid]
                 dist = float(np.hypot(*(tip[:2] - p[:2])))
@@ -333,8 +348,8 @@ def serve_http(plant: Plant, port: int) -> None:
             path = self.path.split("?")[0]
             if path in ("/", "/live"):
                 self._send(LIVE_PAGE.encode(), "text/html; charset=utf-8")
-            elif path in ("/frame/top.jpg", "/frame/front.jpg", "/frame.jpg"):
-                camera = "front" if "front" in path else "top"
+            elif path in ("/frame/top.jpg", "/frame/front.jpg", "/frame/close.jpg", "/frame.jpg"):
+                camera = "front" if "front" in path else "close" if "close" in path else "top"
                 self._send(plant.jpeg(camera), "image/jpeg")
             elif path == "/state":
                 self._send(json.dumps(plant.scene()).encode(), "application/json")

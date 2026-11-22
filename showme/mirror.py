@@ -83,8 +83,9 @@ class Mirror:
         print(f"[mirror] {message}", flush=True)
 
     async def joints_for(self, x: float, y: float) -> list[float]:
-        o = await self.robot.down_orientation(x, y)
-        p = await self.robot.arm.preview_pose([x, y, self.hover], o)
+        """Arm joints that hover the middle of the jaws over (x, y)."""
+        tx, ty, o = await self.robot.grasp_pose(x, y)
+        p = await self.robot.arm.preview_pose([tx, ty, self.hover], o)
         return list(p.outcome.pose.joints)
 
     async def stream_to(self, x: float, y: float) -> None:
