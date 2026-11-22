@@ -81,7 +81,7 @@ Then, in a second terminal:
 | 4. Understand | `uv run python show_me_once.py understand` | `Task: Put the purple block in the blue tray` |
 | 5. Repeat | `uv run python show_me_once.py do` | The arm repeats the task; `done: True` |
 
-**Agent:** `uv run python show_me_once.py agent` lets an AI model do the job itself by writing short Python cells against our tested skills (look, pick, place, ask the human, done). Watch it, and answer its questions by typing or speaking, at http://127.0.0.1:8811/agent. Every run is saved in the Show record's folder. Choose the model in `.env` (see `.env.example`: Gemini, OpenRouter or your own server); `--fake-brain` runs a scripted stand-in with no model at all.
+**Agent:** `uv run python show_me_once.py agent` lets an AI model do the job itself by writing short Python cells against our tested skills (look, pick, place, ask the human, done). Watch it, and answer its questions by typing or speaking, at http://127.0.0.1:8811/agent. Every run is saved in the Show record's folder. Before the arm moves, the agent draws its plan on the photo (green circle: pick, blue square: place) and shows it on that page; any pick or place it didn't show first is refused. Add `--approve-plans` to make it wait for your OK on each plan. Models: fast steps use Gemini 4 Hydrogen and working out the job uses Gemini 4 Carbon, falling back to Gemini 4 Argon if your key can't use them (change them in `.env`, see `.env.example`; OpenRouter or your own server also work); `--fake-brain` runs a scripted stand-in with no model at all.
 
 **The sorting job:** `./start.sh sorting`, then `uv run python show_me_once.py sim-demo` (records a demonstration without a hand and plays judge; add `--odd` for a part the robot has never seen), then `agent`.
 

@@ -14,7 +14,8 @@ Gemini, OpenRouter and a local vLLM all speak:
     AGENT_BASE_URL   default: Gemini's  https://generativelanguage.googleapis.com/v1beta/openai
                      OpenRouter:        https://openrouter.ai/api/v1
                      your own vLLM:     http://<host>:8000/v1
-    AGENT_MODEL      default: GEMINI_MODEL, else gemini-4-argon
+    AGENT_MODEL      default: the FAST Gemini 4 model (showme/models.py: gemini-4-hydrogen,
+                     falling back to gemini-4-argon if the key can't use it)
     AGENT_API_KEY    default: GEMINI_API_KEY (leave empty for a local vLLM without a key)
 
 --fake-brain uses a scripted stand-in instead of a model (simulator only), to test the
@@ -39,18 +40,21 @@ from pathlib import Path
 
 import numpy as np
 from hebbian_rua.client.environment import load_environment
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
+from showme import models
 from showme.camera import OverheadCamera
-from showme.gemini import MODEL_DEFAULT, _blob, _mark, last_demo
+from showme.gemini import _blob, _mark
 from showme.skills import Robot, SkillError
-from showme.table import TableMap, load_table
+from showme.table import TableMap, in_safe_box
 
 MAX_TURNS = 20
 CELL_TIMEOUT_S = 120
 MAX_MISSES = 3        # misses at one spot before the agent must ask or move on
 MISS_SPOT_M = 0.02    # "the same spot" = within about 2 cm
 STUCK_TURNS = 3       # the same error this many turns in a row = stuck
+PLAN_MATCH_M = 0.02   # a pick or place counts as "in the plan" within about 2 cm
+PLAN_PAUSE_S = 2.0    # how long a new plan stays on screen before the arm moves (when watched)
 
 SYSTEM_PROMPT = """You control a real SO-101 robot arm above a table by writing Python.
 
@@ -67,12 +71,18 @@ You have one object, `robo`:
 - robo.pick_at(X, Y) -> True if it is now holding something, False if it missed (the gripper
   closed on nothing and has reopened). Point at the CENTRE of the part's top face.
 - robo.place_at(X, Y) -> puts down what it holds at that table position.
+- robo.show_plan(moves) -> draws your plan on the newest photo for the people watching, before
+  anything moves. `moves` is a list of (pick, place) or (pick, place, "label"); pick and place
+  are (X, Y) table positions; use None as pick for a part you are already holding.
+  Returns "approved", or the person's reply if they asked for a change.
 - robo.ask_human(question) -> asks the person at the table; returns their answer as text.
   Ask one clear question, e.g. "This part has a blue sticker I have not seen before:
   should it go on the OK square or in the reject tray?"
 - robo.done(summary) -> ends the job. Call it only when a fresh photo shows the job is done.
 
 Rules:
+- Show the plan before moving: pick_at and place_at refuse any spot that is not in your
+  latest robo.show_plan (within 2 cm). To change course, show a new plan first.
 - The arm can only reach X 0.13 to 0.23 and Y -0.13 to 0.13 (metres). Outside that the
   tools refuse with an error; do not try to work around it.
 - Photo directions: the arm's base is at the bottom of the photo. Up in the photo is +X
@@ -97,14 +107,23 @@ class JobDone(Exception):
     """Raised by robo.done() to end the cell and the job."""
 
 
+def _xy(spot) -> str:
+    return "held part" if spot is None else f"({spot[0]:.3f}, {spot[1]:.3f})"
+
+
 class Robo:
     """What the model sees. Every method is synchronous for the model and runs our async skills
     on the robot's event loop."""
 
     def __init__(self, robot: Robot, camera: OverheadCamera, loop: asyncio.AbstractEventLoop,
-                 folder: Path, ask_human=None) -> None:
+                 folder: Path, ask_human=None, show=None, approve_plans: bool = False,
+                 plan_pause: float = 0.0) -> None:
         self._robot, self._camera, self._loop, self._folder = robot, camera, loop, folder
         self._ask_human = ask_human
+        self._show = show or (lambda jpeg: None)  # puts a picture on the agent page
+        self._approve_plans, self._plan_pause = approve_plans, plan_pause
+        self._plan: list[dict] = []  # the latest plan's moves: pick, place, label, done
+        self.plans_shown = 0
         self.photo: bytes | None = None
         self._map: TableMap | None = None
         self._size = (0, 0)
@@ -112,7 +131,7 @@ class Robo:
         self.summary: str | None = None
         self.log: list[str] = []
         self.misses: dict[tuple[int, int], int] = {}
-        self.stats = {"picks": 0, "misses": 0, "places": 0, "questions": 0}
+        self.stats = {"picks": 0, "misses": 0, "places": 0, "questions": 0, "plans": 0, "refused": 0}
 
     def _run(self, coro):
         return asyncio.run_coroutine_threadsafe(coro, self._loop).result(timeout=CELL_TIMEOUT_S)
@@ -127,6 +146,7 @@ class Robo:
         self._size = (rgb.shape[1], rgb.shape[0])
         self.photos_taken += 1
         (self._folder / f"photo_{self.photos_taken}.jpg").write_bytes(self.photo)
+        self._show(self.photo)
         self.log.append(f"look -> photo {self.photos_taken}")
         return self._size
 
@@ -136,9 +156,92 @@ class Robo:
         X, Y = self._map.point_to_table([float(y), float(x)], float(height))
         return round(X, 3), round(Y, 3)
 
+    def show_plan(self, moves):
+        """Dry run: draw every planned move on the newest photo and show it before anything
+        moves. With approve_plans, wait for the person's OK. Picks and places outside the latest
+        plan are refused, so the arm never does something it hasn't shown first."""
+        if self._map is None:
+            raise RuntimeError("Call robo.look() first: the plan is drawn on the newest photo.")
+        plan = []
+        for move in moves:
+            if not isinstance(move, (list, tuple)) or len(move) not in (2, 3):
+                raise ValueError("Each move is (pick, place) or (pick, place, 'label'); pick may be None.")
+            pick = None if move[0] is None else (float(move[0][0]), float(move[0][1]))
+            place = (float(move[1][0]), float(move[1][1]))
+            for spot in (pick, place):
+                if spot is not None and not in_safe_box(*spot, self._robot.table):
+                    raise ValueError(f"({spot[0]:.3f}, {spot[1]:.3f}) is outside the arm's reach.")
+            plan.append({"pick": pick, "place": place, "label": str(move[2]) if len(move) == 3 else "",
+                         "done": False})
+        self.plans_shown += 1
+        self.stats["plans"] += 1
+        drawing = self._draw_plan(plan)
+        (self._folder / f"plan_{self.plans_shown}.jpg").write_bytes(drawing)
+        self._show(drawing)
+        self.log.append(f"show_plan -> plan {self.plans_shown}: " + "; ".join(
+            f"{_xy(m['pick'])} -> {_xy(m['place'])} {m['label']}".strip() for m in plan))
+        if self._approve_plans:
+            answer = str(self._ask_human("My plan is on the agent page: numbered arrows, pick -> place. "
+                                         "Go ahead? Say yes, or tell me what to change."))
+            self.log.append(f"  plan answer: {answer}")
+            if not answer.strip().lower().startswith(("y", "ok", "go", "sure")):
+                self._plan = []
+                print(f"Plan not approved. The person said: {answer}")
+                return answer
+        elif self._plan_pause:
+            time.sleep(self._plan_pause)
+        self._plan = plan
+        print(f"plan {self.plans_shown} shown: {len(plan)} move(s); you may carry it out now.")
+        return "approved"
+
+    def _draw_plan(self, plan: list[dict]) -> bytes:
+        img = Image.open(io.BytesIO(self.photo)).convert("RGB")
+        draw = ImageDraw.Draw(img)
+        size = max(14, img.width // 45)
+        font = ImageFont.load_default(size=size)
+        height = self._robot.table["block_height"]
+        for i, move in enumerate(plan, 1):
+            to = self._map.table_to_pixel_at(*move["place"], 0.0)
+            if move["pick"] is not None:
+                frm = self._map.table_to_pixel_at(*move["pick"], height)
+                draw.line([frm, to], fill=(255, 200, 0), width=max(3, size // 5))
+                ax, ay = to[0] - frm[0], to[1] - frm[1]
+                n = math.hypot(ax, ay) or 1
+                ux, uy = ax / n, ay / n
+                tip = (to[0] - ux * size * 0.6, to[1] - uy * size * 0.6)
+                draw.polygon([tip, (tip[0] - ux * size + uy * size * 0.5, tip[1] - uy * size - ux * size * 0.5),
+                              (tip[0] - ux * size - uy * size * 0.5, tip[1] - uy * size + ux * size * 0.5)],
+                             fill=(255, 200, 0))
+                draw.ellipse([frm[0] - size * 0.6, frm[1] - size * 0.6, frm[0] + size * 0.6, frm[1] + size * 0.6],
+                             outline=(0, 220, 90), width=max(3, size // 5))
+                draw.text((frm[0] + size * 0.8, frm[1] - size), f"{i} {move['label']}".strip(), fill=(0, 220, 90),
+                          font=font, stroke_width=2, stroke_fill=(0, 0, 0))
+            draw.rectangle([to[0] - size * 0.5, to[1] - size * 0.5, to[0] + size * 0.5, to[1] + size * 0.5],
+                           outline=(0, 170, 255), width=max(3, size // 5))
+        draw.text((size // 2, size // 2), "PLAN (nothing has moved yet)", fill=(255, 200, 0), font=font,
+                  stroke_width=2, stroke_fill=(0, 0, 0))
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=90)
+        return buf.getvalue()
+
+    def _in_plan(self, kind: str, X: float, Y: float) -> dict | None:
+        for move in self._plan:
+            if not move["done"] and move[kind] is not None and math.dist(move[kind], (X, Y)) <= PLAN_MATCH_M:
+                return move
+        return None
+
+    def _refuse(self, what: str, X: float, Y: float) -> None:
+        self.stats["refused"] += 1
+        self.log.append(f"{what}({X:.3f}, {Y:.3f}) refused: not in the plan")
+        print(f"{what}({X:.3f}, {Y:.3f}) refused: that spot is not in your latest plan. Show the plan first "
+              "with robo.show_plan([...]); nothing moved.")
+
     def pick_at(self, X, Y):
         """Self-checking pick: a miss takes a fresh photo at once, and the third miss at the
         same spot tells the model to stop trying there (ask the person or move on)."""
+        if self._in_plan("pick", float(X), float(Y)) is None:
+            self._refuse("pick_at", float(X), float(Y))
+            return False
         spot = (round(float(X) / MISS_SPOT_M), round(float(Y) / MISS_SPOT_M))
         if self.misses.get(spot, 0) >= MAX_MISSES:
             print(f"pick_at({X:.3f}, {Y:.3f}) refused: already missed {MAX_MISSES} times here. "
@@ -164,7 +267,12 @@ class Robo:
     def place_at(self, X, Y):
         """Self-checking place: puts the part down, then takes a photo so the model can see
         where it really landed."""
+        move = self._in_plan("place", float(X), float(Y))
+        if move is None:
+            self._refuse("place_at", float(X), float(Y))
+            return
         self._run(self._robot.drop_at(float(X), float(Y)))
+        move["done"] = True
         self.stats["places"] += 1
         self.log.append(f"place_at({X:.3f}, {Y:.3f})")
         self.look()
@@ -290,6 +398,10 @@ class AgentPage:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         print(f"[agent] watch and answer at http://127.0.0.1:{port}/agent", flush=True)
 
+    def show(self, jpeg: bytes) -> None:
+        """Put a picture on the page: the newest photo, or a plan drawn on it."""
+        self.photo, self.photo_n = jpeg, self.photo_n + 1
+
     def ask(self, question: str) -> str:
         """Wait for an answer from the page or the terminal, whichever comes first."""
         import sys
@@ -333,7 +445,8 @@ class ChatBrain:
         load_environment()
         self.base_url = os.environ.get("AGENT_BASE_URL",
                                        "https://generativelanguage.googleapis.com/v1beta/openai").rstrip("/")
-        self.model = os.environ.get("AGENT_MODEL") or os.environ.get("GEMINI_MODEL") or MODEL_DEFAULT
+        self.fixed_model = bool(os.environ.get("AGENT_MODEL"))  # chosen by hand: no fallback
+        self.model = os.environ.get("AGENT_MODEL") or models.model_for(models.FAST)
         self.key = os.environ.get("AGENT_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
         self.messages: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
 
@@ -345,12 +458,14 @@ class ChatBrain:
     def next_cell(self, text: str, images: list[bytes]) -> str:
         self.messages.append({"role": "user", "content": [{"type": "text", "text": text},
                                                           *(self._image(j) for j in images)]})
-        body = json.dumps({"model": self.model, "messages": self.messages, "temperature": 0.2}).encode()
         headers = {"Content-Type": "application/json"}
         if self.key:
             headers["Authorization"] = f"Bearer {self.key}"
-        request = urllib.request.Request(f"{self.base_url}/chat/completions", data=body, headers=headers)
-        for attempt in (1, 2, 3):
+        attempt = 0
+        while True:
+            attempt += 1
+            body = json.dumps({"model": self.model, "messages": self.messages, "temperature": 0.2}).encode()
+            request = urllib.request.Request(f"{self.base_url}/chat/completions", data=body, headers=headers)
             try:
                 reply = _read_reply(request, deadline_s=REPLY_DEADLINE_S)
                 break
@@ -362,6 +477,12 @@ class ChatBrain:
                                  "Free models can queue for a long time: try again later or another model.") from None
             except urllib.error.HTTPError as error:
                 detail = error.read().decode(errors="replace")[:300]
+                if not self.fixed_model and models.is_model_unavailable(error.code, detail):
+                    models.mark_unavailable(self.model, detail)
+                    following = models.candidates(models.FAST)
+                    if following and following[0] != self.model:
+                        self.model, attempt = following[0], 0
+                        continue
                 if error.code in (429, 500, 502, 503) and attempt < 3:
                     print(f"[brain] busy ({error.code}), retrying in {5 * attempt} s", flush=True)
                     time.sleep(5 * attempt)
@@ -399,8 +520,10 @@ class FakeBrain:
                 f"for attempt in range(3):\n"
                 f"    o, t = robo._fake_find('{self.colour}'), robo._fake_find('blue')\n"
                 f"    if o is None or t is None:\n        print('cannot see it'); break\n"
-                f"    if robo.pick_at(*robo.to_table(*o, height=0.04)):\n"
-                f"        robo.place_at(*robo.to_table(*t, height=0))\n"
+                f"    pick, place = robo.to_table(*o, height=0.04), robo.to_table(*t, height=0)\n"
+                f"    robo.show_plan([(pick, place, '{self.colour} part')])\n"
+                f"    if robo.pick_at(*pick):\n"
+                f"        robo.place_at(*place)\n"
                 f"        robo.look()\n"
                 f"        print('DONE_CHECK' if robo._fake_find('{self.colour}') else 'gone?')\n"
                 f"        break\n"
@@ -415,6 +538,7 @@ class FakeBrain:
             return "Everything is sorted.\n```python\nrobo.done('all parts sorted')\n```"
         return ("Sort every part; ask about any sticker I have not seen.\n```python\n"
                 "parts, ok, tray = robo._fake_parts()\n"
+                "moves = []\n"
                 "for name, xy, mark in parts:\n"
                 "    if mark is None:\n        where = ok\n"
                 "    elif mark == 'red':\n        where = tray\n"
@@ -423,6 +547,9 @@ class FakeBrain:
                 "                                'should it go on the OK square or in the reject tray?')\n"
                 "        print('person said:', answer)\n"
                 "        where = tray if ('tray' in answer.lower() or 'reject' in answer.lower()) else ok\n"
+                "    moves.append((xy, where, name))\n"
+                "print(robo.show_plan(moves))\n"
+                "for xy, where, name in moves:\n"
                 "    print(name, 'holding' if robo.pick_at(*xy) else 'missed')\n"
                 "    robo.place_at(*where)\n"
                 "robo.look()\n"
@@ -466,9 +593,13 @@ class _NoPage:
     def __setattr__(self, name, value):
         pass
 
+    def show(self, jpeg: bytes) -> None:
+        pass
+
 
 async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
-                  max_turns: int = MAX_TURNS, ask_human=None, page: bool = True) -> dict:
+                  max_turns: int = MAX_TURNS, ask_human=None, page: bool = True,
+                  approve_plans: bool = False) -> dict:
     task_file = record / "task.json"
     task = json.loads(task_file.read_text()) if task_file.exists() else None
     scene = "blocks"
@@ -485,7 +616,8 @@ async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
     page = AgentPage() if page else _NoPage()
     async with Robot.connect("show me once: agent") as robot:
         camera = OverheadCamera.from_name(camera_name, robot.station)
-        robo = Robo(robot, camera, asyncio.get_running_loop(), folder, ask_human or page.ask)
+        robo = Robo(robot, camera, asyncio.get_running_loop(), folder, ask_human or page.ask, show=page.show,
+                    approve_plans=approve_plans, plan_pause=PLAN_PAUSE_S if isinstance(page, AgentPage) else 0.0)
         text, images = first_message(record, task)
         errors: list[str] = []
         started = time.monotonic()
@@ -503,8 +635,6 @@ async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
             page.state = f"step {turn}: running the code"
             photos_before = robo.photos_taken
             output, finished = await asyncio.to_thread(run_cell, code, robo, fake)
-            if robo.photo:
-                page.photo, page.photo_n = robo.photo, robo.photos_taken
             print(f">>> {output}", flush=True)
             transcript.append({"turn": turn, "thought": thought, "code": code, "output": output})
             page.turns.append(transcript[-1])
