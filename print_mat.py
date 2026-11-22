@@ -54,7 +54,7 @@ def render_mat(dpi: int = DPI, table: dict | None = None) -> Image.Image:
     d.rectangle([z0, z1], fill=ZONE_FILL, outline=ZONE, width=mm(0.8))
     d.text((z0[0] + mm(3), z0[1] + mm(2)), "PRACTICE AREA" if practice else "WORK ZONE",
            fill=ZONE, font=font)
-    d.text((z0[0] + mm(3), z1[1] - mm(7)),
+    d.text((z0[0] + mm(3), z1[1] + mm(2)),
            "Put test objects here" if practice
            else "The arm can only reach 13-23 cm in front of its base when pointing down",
            fill=QUIET, font=small)

@@ -25,6 +25,7 @@ from pathlib import Path
 
 from showme.agent import run_job
 from showme.calibrate_arm import _sim
+from showme.table import ok_slots
 
 EXPECTED = {None: "ok", "red": "tray", "blue": "tray"}  # the rule; the simulated person sends blue to the tray
 SIMULATED_ANSWER = "Put it in the reject tray."
@@ -37,7 +38,7 @@ def _random_table(rng: random.Random, with_odd: bool) -> list[tuple[str, float, 
     for i, name in enumerate(names):
         _sim("/move", {"name": name, "x": 1.5, "y": 0.3 * i})
     _sim("/move", {"name": "tray", "x": 0.18 + rng.uniform(-0.008, 0.008), "y": -0.08 + rng.uniform(-0.006, 0.006)})
-    ok = state["ok_zone"]["xy"]
+    ok = ok_slots()[0]
     _sim("/move", {"name": "good1", "x": ok[0], "y": ok[1]})
     tray = _sim("/state")["tray"]["xy"]
     _sim("/move", {"name": "reject1", "x": tray[0], "y": tray[1]})

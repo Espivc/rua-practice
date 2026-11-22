@@ -52,6 +52,7 @@ class Robot:
         self.move = lease.arm(ARM)  # motion needs the lease
         self.table = load_table()
         self._yaw_cache: dict[tuple[float, float], GraspOrientation] = {}
+        self._warned_no_opening = False
 
     @classmethod
     @asynccontextmanager
@@ -176,6 +177,10 @@ class Robot:
             raise SkillError(f"close gripper: {closed.outcome.value} {closed.detail or ''}")
         # Grip check: jaws that closed all the way hold nothing; an object stops them part-way.
         opening = (await self.arm.state()).gripper_opening
+        if opening is None and not self._warned_no_opening:
+            self._warned_no_opening = True
+            print("WARNING: this arm doesn't report how far the gripper closed, so missed grabs "
+                  "can't be noticed. Run show_me_once.py grip-check.", flush=True)
         if opening is not None and opening < self.table["grip_empty_below"]:
             await self._check(await self.move.set_gripper(self.table["grasp_opening"]), "open gripper")
             await self._tool_to(tool, hover, TRAVEL_SPEED, "lift")

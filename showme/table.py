@@ -110,6 +110,15 @@ class TableMap:
         return self.pixel_to_table(x / 1000 * self.width, y / 1000 * self.height, object_height)
 
 
+def ok_slots(table: dict | None = None) -> list[tuple[float, float]]:
+    """Four spots in the OK area, 2 x 2, each holding one part without touching the others."""
+    table = table or load_table()
+    (x, y), half = table["ok_zone"]["xy"], table["ok_zone"]["half"]
+    d = half - table["block_height"] / 2 - 0.0025
+    return [(round(x - d, 4), round(y + d, 4)), (round(x - d, 4), round(y - d, 4)),
+            (round(x + d, 4), round(y + d, 4)), (round(x + d, 4), round(y - d, 4))]
+
+
 def in_safe_box(x: float, y: float, table: dict | None = None) -> bool:
     box = (table or load_table())["safe_box"]
     return box["x"][0] <= x <= box["x"][1] and box["y"][0] <= y <= box["y"][1]

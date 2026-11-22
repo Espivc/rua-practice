@@ -65,7 +65,7 @@
   "grasp_opening": 0.6,
   "_grasp_note": "The SO-101's tool point is the inner face of the fixed jaw; the moving jaw closes toward it. To hold a part in the middle of the jaws, the tool goes grasp_offset (half the part + 3 mm) beside the part's centre, on the fixed-jaw side. grasp_opening (0 closed, 1 fully open) opens just enough for a 4 cm part plus margin.",
   "grip_empty_below": 0.08,
-  "_grip_note": "After closing, a gripper opening below grip_empty_below (0 closed, 1 open) means it grabbed nothing. Simulator: empty 0.00, holding a 4 cm block 0.23. On the real arm, close on a cube and on nothing, and set this halfway.",
+  "_grip_note": "After closing, a gripper opening below grip_empty_below (0 closed, 1 open) means it grabbed nothing. Simulator: empty 0.00, holding a 4 cm block about 0.38. On the real arm, run show_me_once.py grip-check: it measures both and saves the halfway value.",
   "safe_box": {
     "x": [
       0.13,
@@ -78,10 +78,11 @@
   },
   "ok_zone": {
     "xy": [
-      0.18,
-      0.085
+      0.175,
+      0.08
     ],
-    "half": 0.035
+    "half": 0.045
   },
+  "_ok_note": "The OK area is 9 cm square: room for 4 parts side by side (2 x 2). Each good part goes in a free spot, never on top of another. table.ok_slots() gives the 4 spots.",
   "_reach_note": "Pointing straight down, the SO-101 can only hover up to about 6 cm above the table, and only between x 0.13 and 0.23. Keep the cube and the tray inside safe_box; tray walls under 3 cm."
 }
