@@ -45,6 +45,7 @@ from PIL import Image, ImageDraw, ImageFont
 from showme import models
 from showme.camera import OverheadCamera
 from showme.gemini import _blob, _mark
+from showme.refine import refine
 from showme.skills import Robot, SkillError
 from showme.table import TableMap, in_safe_box, ok_slots
 
@@ -128,6 +129,7 @@ class Robo:
         self.plans_shown = 0
         self.photo: bytes | None = None
         self._map: TableMap | None = None
+        self._rgb: np.ndarray | None = None
         self._size = (0, 0)
         self.photos_taken = 0
         self.summary: str | None = None
@@ -145,6 +147,7 @@ class Robo:
         self.photo = self._run(snap())
         rgb = np.array(Image.open(io.BytesIO(self.photo)).convert("RGB"))
         self._map = TableMap.from_image(rgb, self._robot.table)
+        self._rgb = rgb
         self._size = (rgb.shape[1], rgb.shape[0])
         self.photos_taken += 1
         (self._folder / f"photo_{self.photos_taken}.jpg").write_bytes(self.photo)
@@ -156,6 +159,9 @@ class Robo:
         if self._map is None:
             raise RuntimeError("Call robo.look() first: positions come from the newest photo.")
         X, Y = self._map.point_to_table([float(y), float(x)], float(height))
+        if float(height) > 0:  # the top of a part: find its exact centre (showme/refine.py)
+            X, Y, why = refine(self._rgb, self._map, X, Y, float(height))
+            self.log.append(f"to_table({float(y):.0f}, {float(x):.0f}) {why}")
         return round(X, 3), round(Y, 3)
 
     def show_plan(self, moves):

@@ -25,6 +25,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from showme import models
 from showme.camera import OverheadCamera
+from showme.refine import refine
 from showme.skills import Robot, SkillError
 from showme.table import TableMap, in_safe_box
 
@@ -238,6 +239,7 @@ async def repeat(record: Path, camera_name: str = "sim", fake: bool = False) -> 
                 print(f"attempt {attempt}: Gemini can't see {'the object' if not points.get('object') else 'the target'}")
                 continue
             ox, oy = tm.point_to_table(points["object"], robot.table["block_height"])
+            ox, oy, _ = refine(rgb, tm, ox, oy, robot.table["block_height"])
             tx, ty = tm.point_to_table(points["target"], 0.0)
             h, w = rgb.shape[:2]
             (record / f"repeat_{attempt}.jpg").write_bytes(_mark(jpeg, [

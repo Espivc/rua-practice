@@ -52,7 +52,7 @@ Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapor
 
 1. **Show.** The browser tracks your hand with MediaPipe and streams it to the arm through RUA about 10 times a second; each pinch is logged with where it happened, with an overhead photo before and after. Or film the job on a phone and Gemini watches the clip.
 2. **Understand.** Gemini 4 Carbon gets the demonstration (before and after photos with every grab and drop marked, or the video) and writes the rule.
-3. **Plan.** The agent takes an overhead photo; Gemini 4 Hydrogen points at the parts, and the mat's four ArUco markers turn pixels into table positions, with a correction for each part's height. The plan is drawn on the photo and shown before anything moves.
+3. **Plan.** The agent takes an overhead photo; Gemini 4 Hydrogen points at the parts, OpenCV finds each part's exact centre around that point (the mat is printed in greys, so parts stand out), and the mat's four ArUco markers turn pixels into table positions, with a correction for each part's height. The plan is drawn on the photo and shown before anything moves.
 4. **Do and check.** RUA picks with the gripper pointing straight down and places each part in a free spot, with a grip check after every close and a photo after every placement. Anything new or unclear, the agent asks the person.
 
 ### Where Gemini 4 and the RUA SDK are used
@@ -179,6 +179,8 @@ showme/
   vision_test.py     No arm needed: how well Gemini finds real objects on the mat
   bench.py           Hands-off test bench: the agent on random tables in the simulator
   make_video.py      The 1-minute demo video from a folder of clips
+  refine.py          Gemini says what, OpenCV finds exactly where: a part's centre to the millimetre
+  doctor.py          Checks key, Gemini models, station, camera and markers before a session
 show_sim.py          MuJoCo simulator: arm, mat, parts, tray, cameras, scene API on :8800
 table.json           Table layout: the one source for the simulator, the code and the mat
 print_mat.py         Makes mat_A3.pdf (and the A4 practice mat) from table.json
@@ -215,6 +217,7 @@ sim.py, press_test.py  An earlier practice task: pressing buttons on a pump pane
 
 ## Troubleshooting
 
+- **Not sure what's wrong?** Run `uv run python show_me_once.py doctor` (add `--camera usb:1` or `--camera table`): it checks the key, which Gemini 4 models it can use, the station, the camera and the mat markers, and says how to fix each problem.
 - **Gemini returns 403:** Google rejects API keys with no restriction. In AI Studio, add an API restriction to the key (Generative Language API).
 - **"Only one program can move the arm at a time":** stop the other command with Ctrl+C, wait a few seconds, try again.
 - **Something stuck:** run `./start.sh show` again; it restarts the station and the simulator.
