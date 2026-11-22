@@ -81,6 +81,8 @@ Then, in a second terminal:
 | 4. Understand | `uv run python show_me_once.py understand` | `Task: Put the purple block in the blue tray` |
 | 5. Repeat | `uv run python show_me_once.py do` | The arm repeats the task; `done: True` |
 
+**Agent (new, in progress):** `uv run python show_me_once.py agent` lets an AI model do the job itself by writing short Python cells against our tested skills (look, pick, place, ask the human, done); every run is saved in the Show record's folder. Choose the model in `.env` (see `.env.example`: Gemini, OpenRouter or your own server); `--fake-brain` runs a scripted stand-in with no model at all.
+
 No Gemini key yet? Add `--fake-gemini` to steps 4 and 5: a colour detector stands in so you can test everything else. Only one command can drive the arm at a time, so stop the previous one with Ctrl+C.
 
 <details>
@@ -188,5 +190,6 @@ Every tool checks the arm's reach before it moves. The scripted repeat stays as 
 
 - [Hebbian Robotics](https://github.com/Hebbian-Robotics/rua) for the RUA SDK, and Google DeepMind for Gemini.
 - [LeRobot](https://huggingface.co/docs/lerobot/so101) for the SO-101 arm.
+- [PyRUA-Lean](https://github.com/DAGroup-PKU/PyRUA-Lean) (DAGroup-PKU, Apache-2.0) for the agent design: the model writes Python cells against a robot library instead of one tool call per move.
 - [goof-e](https://github.com/pjoshi30/goof-e), an open-source SO-101 desk robot, for the idea of a printed ArUco mat and practical lessons on real-arm calibration and gripping.
 - [MediaPipe](https://ai.google.dev/edge/mediapipe) for hand tracking, and [MuJoCo](https://mujoco.org) for simulation.
