@@ -11,7 +11,9 @@ button{font-size:16px;padding:8px 16px;margin-right:8px;border-radius:6px;border
 #start{background:#2e7d32;color:#fff}#stop{background:#c62828;color:#fff}
 #msg{font-size:16px;margin:10px 0}.small{color:#999;font-size:12px}
 </style></head><body>
-<div><button id="start">Start show</button><button id="stop">Stop show</button><span id="pinch" class="small"></span></div>
+<div><button id="start">Start show</button><button id="stop">Stop show</button>
+  <label class="small"><input type="checkbox" id="voice"> Voice (add-on): robot talks, say "start" / "stop"</label>
+  <span id="pinch" class="small"></span></div>
 <div id="msg">Loading hand tracking (first time takes a few seconds)...</div>
 <div class="row">
   <div class="pane"><video id="v" autoplay playsinline muted></video><canvas id="c"></canvas>
@@ -38,6 +40,7 @@ async function overhead() {  // refresh the overhead view
       img.src = url; if (old.startsWith("blob:")) URL.revokeObjectURL(old);
       const s = await (await fetch("/status")).json();
       if (!msg.dataset.err) msg.textContent = s.message;
+      window.voiceStatus?.(s);
     } catch (e) { await new Promise(r => setTimeout(r, 1000)); }
   }
 }
@@ -82,4 +85,61 @@ try {
   msg.dataset.err = "1";
   msg.textContent = "Hand tracking could not start: " + e + ". Allow camera access, and check the internet connection (the hand model loads from Google's CDN).";
 }
-</script></body></html>
+</script>
+<script>
+// ---- VOICE ADD-ON (optional, off by default) --------------------------------------
+// Tick the box to turn it on. Uses only the browser: its built-in voice through the
+// computer's speaker, and its speech recognition (Chrome or Edge) for "start" / "stop".
+// Nothing else depends on this block: with the box unticked the page works as before.
+(() => {
+  const box = document.getElementById("voice");
+  let on = false, lastEvents = -1, lastMessage = "", hearing = null;
+  try { box.checked = localStorage.getItem("voice") === "1"; } catch (e) {}
+
+  function say(text) {
+    if (!on || !window.speechSynthesis) return;
+    window.speechSynthesis.cancel();  // newest news wins: never queue up stale lines
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 1.05;
+    window.speechSynthesis.speak(u);
+  }
+
+  window.voiceStatus = (s) => {  // called with every /status the page reads
+    const events = s.events || [];
+    if (lastEvents >= 0 && events.length > lastEvents) {
+      const e = events[events.length - 1];
+      say(e.type === "pick" ? "Got it." : "Dropped it.");
+    }
+    lastEvents = events.length;
+    if (s.message !== lastMessage) {
+      if (s.message.startsWith("showing") && !lastMessage.startsWith("showing")) say("I'm watching. Show me.");
+      if (s.message.startsWith("saved")) say("Thanks. I saved what you showed me.");
+      lastMessage = s.message;
+    }
+  };
+
+  function listen() {
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Rec) { document.getElementById("msg").textContent = "Voice commands need Chrome or Edge; the robot can still talk."; return; }
+    hearing = new Rec();
+    hearing.lang = "en-US"; hearing.continuous = true; hearing.interimResults = false;
+    hearing.onresult = (ev) => {
+      const words = ev.results[ev.results.length - 1][0].transcript.toLowerCase();
+      if (/\bstart\b/.test(words)) fetch("/show/start", {method: "POST"});
+      else if (/\b(stop|done|finish)\b/.test(words)) fetch("/show/stop", {method: "POST"});
+    };
+    hearing.onend = () => { if (on) try { hearing.start(); } catch (e) {} };  // keep listening
+    try { hearing.start(); } catch (e) {}
+  }
+
+  function set(value) {
+    on = value;
+    try { localStorage.setItem("voice", on ? "1" : "0"); } catch (e) {}
+    if (on) { say("Voice on."); listen(); }
+    else { window.speechSynthesis?.cancel(); hearing?.stop(); hearing = null; }
+  }
+  box.onchange = () => set(box.checked);
+  if (box.checked) set(true);
+})();
+</script>
+</body></html>
