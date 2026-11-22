@@ -19,6 +19,8 @@
 
 Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapore, 29 Nov 2026).
 
+> **The goal: teach a robot a job in 10 seconds.** A small workshop or warehouse can't afford a robot programmer. A worker shows the arm a job once, by hand, for example sorting good parts from rejects. A Gemini 4 agent then does the job on its own, adapts when things move, and asks *"can you show me?"* when it meets something new. See [Where we're heading](#where-were-heading) for what is built and what is next.
+
 ✋ **Show, don't program.** A webcam tracks your hand and the arm mirrors it live. Pinch to grab, pinch again to drop.
 
 🧠 **Understand, not replay.** Gemini 4 looks at the before and after photos and names the task ("put the purple block in the tray"), so the robot learns the *goal*, not a recording of joint angles.
@@ -155,11 +157,25 @@ sim.py, press_test.py  An earlier practice task: pressing buttons on a pump pane
 - **2D understanding.** Gemini reasons from a top-down photo; heights come from `table.json`, not from depth sensing.
 - **One object per task** for now: pick one thing, place it in one target.
 
-## Roadmap
+## Where we're heading
 
-- Check where the real arm sits by touching printed crosshairs, and correct the offset.
-- Retry and clear messages when Gemini is busy or out of quota.
-- Multi-step demonstrations ("sort the blocks by colour").
+**Built and tested in the simulator:** hand-mirroring with pinch to grab, the grip check, the Show record, Gemini understanding the task, and a scripted repeat that works after the block and the tray are moved (tested with a stand-in for Gemini).
+
+**Next: an agent in the loop.** Today a fixed script runs the repeat (pick, place, check, retry) and Gemini only names and points. Next, Gemini 4 drives the job itself through RUA's agent loop, step by step, with tools we write and test:
+
+| Tool | What it does |
+| --- | --- |
+| `look` | Takes an overhead photo; pixels map to table positions through the mat's markers |
+| `pick_at(x, y)` | Picks up what is there; reports "missed" if the gripper closed on nothing |
+| `place_at(x, y)` | Puts down what is held |
+| `ask_human(question)` | Asks the person, or asks them to show it by hand |
+| `done` | Ends the job when the photo shows it is finished |
+
+Every tool checks the arm's reach before it moves. The scripted repeat stays as a switch for the stage.
+
+**The demo job: sorting parts.** Show one good part onto a printed OK square and one marked part into a reject tray. The agent states the rule it learned and sorts the rest. When a judge adds a part it has never seen, it asks to be shown.
+
+**Also planned:** check where the real arm sits by touching printed crosshairs, and correct the offset; clear messages and retries when Gemini is busy or out of quota.
 
 ## Troubleshooting
 
