@@ -46,6 +46,7 @@ from showme import models
 from showme.camera import OverheadCamera
 from showme.gemini import _blob, _mark
 from showme.refine import refine
+from showme.report import build_report
 from showme.skills import Robot, SkillError
 from showme.table import TableMap, in_safe_box, ok_slots
 
@@ -367,6 +368,7 @@ class AgentPage:
         self.photo: bytes = b""
         self.photo_n = 0
         self.finished = False
+        self.report: bytes = b""
         page = (Path(__file__).parent / "agent.html").read_bytes()
         me = self
 
@@ -387,10 +389,13 @@ class AgentPage:
                     self._send(page, "text/html")
                 elif path == "/status":
                     self._send(json.dumps({"state": me.state, "turns": me.turns, "question": me.question,
-                                           "photo": me.photo_n, "finished": me.finished}).encode(),
+                                           "photo": me.photo_n, "finished": me.finished,
+                                           "report": bool(me.report)}).encode(),
                                "application/json")
                 elif path == "/photo.jpg":
                     self._send(me.photo, "image/jpeg")
+                elif path == "/report.html" and me.report:
+                    self._send(me.report, "text/html")
                 else:
                     self.send_error(404)
 
@@ -574,11 +579,13 @@ def first_message(record: Path, task: dict | None) -> tuple[str, list[bytes]]:
     are never recorded), marked G1/D1, G2/D2... on the before photo, plus the after photo."""
     if not (record / "events.json").exists():  # taught by video: the rule, plus a few frames
         frames = [f.read_bytes() for f in sorted(record.glob("frame_*.jpg"))]
+        heard = f"While working they said: \"{task['heard']}\"\n" if task.get("heard") else ""
         text = (f"A person showed the job in a short video (frames attached: start, middle, end). "
-                f"The rule they showed: {task['rule']}\n"
+                f"The rule they showed: {task['rule']}\n{heard}"
                 f"Apply this rule to the table as it is now. Start with robo.look().")
         return text, frames
-    events = json.loads((record / "events.json").read_text())["events"]
+    record_data = json.loads((record / "events.json").read_text())
+    events, said = record_data["events"], record_data.get("said", "")
     marks, pair = [], 0
     for e in events:
         if "pixel_in_before" not in e:
@@ -590,6 +597,8 @@ def first_message(record: Path, task: dict | None) -> tuple[str, list[bytes]]:
     text = (f"A person just showed the job by hand, {pair} grab-and-drop move(s). Image 1: the table BEFORE; "
             f"G1 is where they grabbed first and D1 where they put it down, G2/D2 the second move, and so on. "
             f"Image 2: the table AFTER.\n")
+    if said:
+        text += f"While showing, they explained out loud: \"{said.rstrip('.')}\". Their words are the strongest clue.\n"
     if task:
         text += f"An earlier reading of the demonstration: {task['task']}.\n"
     text += ("Work out the rule behind what they did, say it in one sentence, then apply it to the table "
@@ -673,4 +682,15 @@ async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
     summary = {"finished": finished, "summary": robo.summary, "turns": len(transcript), "model": brain.model,
                "seconds": round(time.monotonic() - started), **robo.stats}
     (folder / "summary.json").write_text(json.dumps(summary, indent=2))
+    said = ""
+    if (record / "events.json").exists():
+        said = json.loads((record / "events.json").read_text()).get("said", "")
+    job = (task or {}).get("rule") or (task or {}).get("task") or (f'shown by hand: "{said}"' if said else "")
+    report = build_report(folder, robo.log, summary, robot.table, job)
+    page.report = report.read_bytes()
+    print(f"Shift report: {report}", flush=True)
+    if isinstance(page, AgentPage):  # leave the page up so people can read the result and the report
+        import sys
+        print(f"The agent page stays open at http://127.0.0.1:{PAGE_PORT}/agent: press Ctrl+C to quit.", flush=True)
+        await asyncio.sleep(24 * 3600 if sys.stdin and sys.stdin.isatty() else 30)
     return summary

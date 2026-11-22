@@ -41,6 +41,7 @@ class Shared:
         self.lock = threading.Lock()
         self.hand = {"x": 0.5, "y": 0.5, "visible": False, "pinches": 0, "t": 0.0}
         self.requests: list[str] = []
+        self.said: list[str] = []  # what the person explained out loud while showing
         self.status = {"mode": "idle", "holding": False, "message": "starting", "events": [], "record": None}
 
 
@@ -134,6 +135,7 @@ class Mirror:
         self.events, self.holding, self.showing = [], False, True
         with self.shared.lock:
             self.seen_pinches = self.shared.hand["pinches"]
+            self.shared.said = []
         self.say("showing: move your hand; pinch to grab")
 
     async def stop_show(self) -> None:
@@ -149,7 +151,9 @@ class Mirror:
         for event in self.events:
             if self.table_map:
                 event["pixel_in_before"] = [round(v) for v in self.table_map.table_to_pixel(*event["xy"])]
-        (folder / "events.json").write_text(json.dumps({"events": self.events}, indent=2))
+        with self.shared.lock:
+            said = " ".join(self.shared.said)
+        (folder / "events.json").write_text(json.dumps({"events": self.events, "said": said}, indent=2))
         (RECORDS / "latest.txt").write_text(folder.name)
         self.say(f"saved the Show record in records/{folder.name}", record=folder.name)
 
@@ -248,6 +252,8 @@ def serve(shared: Shared, port: int, loop: asyncio.AbstractEventLoop, camera: Ov
                     shared.hand.update(x=float(body.get("x", 0.5)), y=float(body.get("y", 0.5)),
                                        visible=bool(body.get("visible")), pinches=int(body.get("pinches", 0)),
                                        t=time.monotonic())
+                elif path == "/said" and body.get("text"):
+                    shared.said.append(str(body["text"])[:500])
                 elif path in ("/show/start", "/show/stop"):
                     shared.requests.append(path.rsplit("/", 1)[1])
                 else:

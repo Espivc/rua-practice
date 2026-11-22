@@ -75,7 +75,7 @@ async def pick_test() -> None:
         await robot.park()
 
 
-async def sim_demo(odd: bool) -> None:
+async def sim_demo(odd: bool, said: str = "") -> None:
     """Simulator only: record a demonstration without a hand by moving parts through the
     simulator, then play judge by changing the scene. Gives the agent something to do."""
     def call(path, body=None):
@@ -109,7 +109,7 @@ async def sim_demo(odd: bool) -> None:
     folder.mkdir(parents=True)
     (folder / "before.jpg").write_bytes(before)
     (folder / "after.jpg").write_bytes(after)
-    (folder / "events.json").write_text(json.dumps({"events": events}, indent=2))
+    (folder / "events.json").write_text(json.dumps({"events": events, "said": said}, indent=2))
     (RECORDS / "latest.txt").write_text(folder.name)
     for name, (x, y) in judge:
         call("/move", {"name": name, "x": x, "y": y})
@@ -139,6 +139,7 @@ def main() -> None:
                         help="agent: wait for a person's OK on each plan before the arm moves")
     parser.add_argument("--practice-mat", action="store_true",
                         help="vision-test, doctor: use the A4 practice mat (mat_A4_practice.pdf) instead of the A3 mat")
+    parser.add_argument("--said", default="", help='sim-demo: what the person "said" while showing, e.g. "red stickers are rejects"')
     parser.add_argument("--odd", action="store_true", help="sim-demo, sorting scene: the judge adds a part never seen before")
     args = parser.parse_args()
     if args.step == "calibrate":
@@ -170,7 +171,7 @@ def main() -> None:
         from showme.calibrate_arm import calibrate_arm
         asyncio.run(calibrate_arm(args.camera, assume_yes=args.yes))
     elif args.step == "sim-demo":
-        asyncio.run(sim_demo(args.odd))
+        asyncio.run(sim_demo(args.odd, args.said))
     elif args.step == "agent":
         from showme.agent import run_job
         record = args.record or (RECORDS / "latest.txt").read_text().strip()

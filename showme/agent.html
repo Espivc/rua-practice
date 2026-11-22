@@ -15,6 +15,7 @@ button{font-size:15px;padding:6px 14px;border-radius:6px;border:0;cursor:pointer
 #state{font-size:16px;margin:6px 0 10px}.small{color:#999;font-size:12px}
 </style></head><body>
 <div id="state">Starting...</div>
+<a id="report" href="/report.html" target="_blank" style="display:none;background:#1e5f2b;color:#fff;padding:8px 14px;border-radius:6px;text-decoration:none;margin-bottom:10px">Open the shift report</a>
 <div id="ask"><b>The robot asks:</b> <span id="q"></span><br><br>
   <input type="text" id="answer" placeholder="Type your answer, or press Speak">
   <button id="send">Send</button><button id="speak">Speak</button></div>
@@ -25,7 +26,7 @@ button{font-size:15px;padding:6px 14px;border-radius:6px;border:0;cursor:pointer
 </div>
 <script>
 const $ = id => document.getElementById(id);
-let shown = 0, asked = "", photoN = -1;
+let shown = 0, asked = "", photoN = -1, toldDone = false;
 try { $("voice").checked = localStorage.getItem("agentVoice") === "1"; } catch (e) {}
 $("voice").onchange = () => { try { localStorage.setItem("agentVoice", $("voice").checked ? "1" : "0"); } catch (e) {} };
 const say = t => { if ($("voice").checked && window.speechSynthesis) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(t)); } };
@@ -60,7 +61,8 @@ async function poll() {
       if (s.question && s.question !== asked) { asked = s.question; $("q").textContent = s.question; say(s.question); }
       $("ask").style.display = s.question ? "block" : "none";
       if (s.photo !== photoN) { photoN = s.photo; $("photo").src = "/photo.jpg?" + photoN; }
-      if (s.finished && !s.question) say(s.state);
+      if (s.finished && !s.question && !toldDone) { toldDone = true; say(s.state); }
+      if (s.report) $("report").style.display = "inline-block";
     } catch (e) {}
     await new Promise(r => setTimeout(r, 700));
   }
