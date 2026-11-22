@@ -431,8 +431,17 @@ def first_message(record: Path, task: dict | None) -> tuple[str, list[bytes]]:
     return text, [before, after]
 
 
+class _NoPage:
+    """Stands in for the agent page when nobody watches (the test bench)."""
+    turns: list = []
+    state = photo = photo_n = finished = None
+
+    def __setattr__(self, name, value):
+        pass
+
+
 async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
-                  max_turns: int = MAX_TURNS, ask_human=None) -> bool:
+                  max_turns: int = MAX_TURNS, ask_human=None, page: bool = True) -> dict:
     task_file = record / "task.json"
     task = json.loads(task_file.read_text()) if task_file.exists() else None
     scene = "blocks"
@@ -446,7 +455,7 @@ async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
     print(f"Agent ({brain.model}) on record {record.name}\nRun saved in {folder}", flush=True)
     transcript: list[dict] = []
     finished = False
-    page = AgentPage()
+    page = AgentPage() if page else _NoPage()
     async with Robot.connect("show me once: agent") as robot:
         camera = OverheadCamera.from_name(camera_name, robot.station)
         robo = Robo(robot, camera, asyncio.get_running_loop(), folder, ask_human or page.ask)

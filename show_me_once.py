@@ -12,6 +12,7 @@ Then, in another terminal tab:
   uv run python show_me_once.py agent         an AI agent does the job itself by writing Python (see showme/agent.py)
   uv run python show_me_once.py sim-demo      (simulator only) record a demonstration without a hand, then play judge
   uv run python show_me_once.py calibrate-arm the arm measures where its base really stands and corrects for it
+  uv run python show_me_once.py eval --runs 20  (simulator) score the agent on random tables, hands-off
 
 Add --camera table to use a real overhead camera through RUA (start RUA with --camera table=0).
 """
@@ -112,7 +113,7 @@ async def sim_demo(odd: bool) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=["calibrate", "pick-test", "mirror", "understand", "do", "agent", "sim-demo", "calibrate-arm"])
+    parser.add_argument("step", choices=["calibrate", "pick-test", "mirror", "understand", "do", "agent", "sim-demo", "calibrate-arm", "eval"])
     parser.add_argument("--camera", default="sim", help="'sim' (default) or a RUA camera name such as 'table'")
     parser.add_argument("--record", help="Show record folder name in records/ (default: the latest)")
     parser.add_argument("--fake-gemini", action="store_true",
@@ -121,6 +122,9 @@ def main() -> None:
                         help="agent step, simulator only: a scripted stand-in instead of an AI model")
     parser.add_argument("--max-turns", type=int, default=20, help="agent step: most code cells the model may write")
     parser.add_argument("--video", type=Path, help="understand step: learn the job from a phone video (Gemini only)")
+    parser.add_argument("--runs", type=int, default=10, help="eval: how many random runs")
+    parser.add_argument("--seed", type=int, default=1, help="eval: random seed (same seed = same tables)")
+    parser.add_argument("--odd-every", type=int, default=3, help="eval: every Nth run includes the unknown part (0 = never)")
     parser.add_argument("--yes", action="store_true", help="calibrate-arm: save the result without asking (simulator)")
     parser.add_argument("--odd", action="store_true", help="sim-demo, sorting scene: the judge adds a part never seen before")
     args = parser.parse_args()
@@ -131,6 +135,9 @@ def main() -> None:
     elif args.step == "mirror":
         from showme.mirror import run_mirror
         asyncio.run(run_mirror(args.camera))
+    elif args.step == "eval":
+        from showme.bench import run_bench
+        asyncio.run(run_bench(args.runs, args.fake_brain, args.max_turns, args.seed, args.odd_every))
     elif args.step == "calibrate-arm":
         from showme.calibrate_arm import calibrate_arm
         asyncio.run(calibrate_arm(args.camera, assume_yes=args.yes))
