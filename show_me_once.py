@@ -46,7 +46,7 @@ async def calibrate(camera_name: str) -> None:
     RECORDS.mkdir(exist_ok=True)
     img.save(RECORDS / "calibration.jpg")
     print("Found the 4 dots. Saved records/calibration.jpg: yellow circles should sit on the dots,")
-    print("and the blue box is the safe area where blocks and the bowl must stay.")
+    print("and the blue box is the work zone where the cube and the tray must stay.")
 
 
 async def pick_test() -> None:

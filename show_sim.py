@@ -91,10 +91,16 @@ def build_model() -> mujoco.MjModel:
     cyl = mujoco.mjtGeom.mjGEOM_CYLINDER
     w.add_geom(type=box, size=[0.45, 0.45, 0.005], pos=[0.2, 0, -0.006],
                rgba=[0.55, 0.45, 0.35, 1], contype=0, conaffinity=0)  # wooden table
-    w.add_geom(type=box, size=[0.13, 0.19, 0.0005], pos=[0.22, 0, -0.0005],
-               rgba=[0.70, 0.72, 0.74, 1], contype=0, conaffinity=0)  # plain matte mat
+    mat = TABLE["mat"]  # the same layout as the printable mat (print_mat.py)
+    (x0, x1), half_y = mat["paper_x"], mat["paper_mm"][0] / 2000
+    w.add_geom(type=box, size=[(x1 - x0) / 2, half_y, 0.0005], pos=[(x0 + x1) / 2, 0, -0.0005],
+               rgba=[0.80, 0.81, 0.82, 1], contype=0, conaffinity=0)  # the printed A3 mat
+    zone = TABLE["safe_box"]
+    w.add_geom(type=box, size=[(zone["x"][1] - zone["x"][0]) / 2, (zone["y"][1] - zone["y"][0]) / 2, 0.0002],
+               pos=[sum(zone["x"]) / 2, sum(zone["y"]) / 2, 0.0001],
+               rgba=[0.74, 0.76, 0.78, 1], contype=0, conaffinity=0)  # printed work zone
     for x, y in TABLE["markers_image_order"]:
-        w.add_geom(type=cyl, size=[0.008, 0.0004, 0], pos=[x, y, 0.0004],
+        w.add_geom(type=cyl, size=[mat["dot_diameter"] / 2, 0.0004, 0], pos=[x, y, 0.0004],
                    rgba=[0.95, 0.0, 0.95, 1], contype=0, conaffinity=0)  # magenta dots
     for name, (rgb, (x, y)) in BLOCKS.items():
         spec.add_material(name=f"foam_{name}", rgba=[*rgb, 1], specular=0.0, shininess=0.0)

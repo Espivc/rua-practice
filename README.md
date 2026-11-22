@@ -39,7 +39,7 @@ Run these in a **second** terminal tab, inside the `rua-practice` folder. Only o
 
 | Step | Command | What you should see |
 | --- | --- | --- |
-| 1. Camera check | `uv run python show_me_once.py calibrate` | `records/calibration.jpg`: yellow circles on the 4 pink dots, a blue box around the work area |
+| 1. Camera check | `uv run python show_me_once.py calibrate` | `records/calibration.jpg`: yellow circles on the 4 pink dots, a blue box around the work zone |
 | 2. Pick test | `uv run python show_me_once.py pick-test` | The arm puts all 3 blocks in the bowl; 3 lines ending in `yes` |
 | 3. Show (mirror) | `uv run python show_me_once.py mirror` | See "Mirror mode" below |
 | 4. Understand | `uv run python show_me_once.py understand` | One line like `Task: Put the purple block in the blue bowl` |
@@ -72,7 +72,8 @@ Ideas and "this felt awkward" notes are just as useful as bugs.
 - **The arm's reach is small when pointing straight down:** it can only hover about 6 cm above the table, between 13 and 23 cm in front of its base. That is why the work area is small. It is the real SO-101's geometry, not a simulator limit.
 - **Grasping in the simulator is simplified:** a block sticks to the jaws when they close around it and drops when they open. RUA, the arm's motion, the cameras and Gemini are real.
 - **The earlier pump-panel practice is still here:** `./start.sh` (no `show`) and `uv run python press_test.py`.
-- **Real arm (later):** start RUA with a real camera (`--camera table=0`), add `--camera table` to the commands above, and edit `table.json` with the measured positions of 4 pink dot stickers and the camera height.
+- **The printed mat:** `mat_A3.pdf` is the real-world version of the simulator's mat. Print it in colour on A3 matte paper at 100% / actual size (check the 10 cm bar), tape it flat, and stand the arm's base on the printed outline. The 4 pink dots, the work zone and the base are then exactly where `table.json` says, so nothing needs measuring. Regenerate it with `uv run python print_mat.py` if `table.json` changes.
+- **Real arm (later):** mount the overhead camera about 62 cm above the mat, looking straight down, with the arm at the bottom of the image. Start RUA with the camera (`--camera table=0`), add `--camera table` to the commands above, and run `calibrate` first. If the camera height differs, put the measured height in `table.json` (`camera_height`).
 
 ## What is where
 
@@ -84,5 +85,6 @@ Ideas and "this felt awkward" notes are just as useful as bugs.
 | `showme/skills.py` | `park`, `hover`, `pick_at`, `drop_at` on top of Hebbian's RUA SDK |
 | `showme/mirror.py`, `showme/hand.html` | Mirror mode: hand tracking in the browser, streaming to the arm, the Show record |
 | `showme/gemini.py` | Gemini: understand the Show record, point at objects, check the result |
-| `table.json` | Table layout and heights (simulator defaults) |
+| `table.json` | Table layout and heights: the one source for the simulator, the code and the printed mat |
+| `print_mat.py`, `mat_A3.pdf` | The printable A3 mat with the 4 dots, the work zone and the arm's base outline |
 | `sim.py`, `press_test.py` | The earlier pump-panel practice |
