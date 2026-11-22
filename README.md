@@ -40,12 +40,12 @@ Run these in a **second** terminal tab, inside the `rua-practice` folder. Only o
 | Step | Command | What you should see |
 | --- | --- | --- |
 | 1. Camera check | `uv run python show_me_once.py calibrate` | `records/calibration.jpg`: yellow circles on the 4 pink dots, a blue box around the work zone |
-| 2. Pick test | `uv run python show_me_once.py pick-test` | The arm puts all 3 blocks in the bowl; 3 lines ending in `yes` |
+| 2. Pick test | `uv run python show_me_once.py pick-test` | The arm puts all 3 blocks in the tray; 3 lines ending in `yes` |
 | 3. Show (mirror) | `uv run python show_me_once.py mirror` | See "Mirror mode" below |
-| 4. Understand | `uv run python show_me_once.py understand` | One line like `Task: Put the purple block in the blue bowl` |
+| 4. Understand | `uv run python show_me_once.py understand` | One line like `Task: Put the purple block in the blue tray` |
 | 5. Repeat | `uv run python show_me_once.py do` | The arm repeats the task; `done: True` |
 
-Before step 2 or 5, reset the scene with `curl -X POST 127.0.0.1:8800/reset`. To play judge before step 5, move a block somewhere new: `curl -X POST 127.0.0.1:8800/move -d '{"name":"purple","x":0.20,"y":0.0}'`. Blocks and the bowl must stay inside the blue box (x 0.13 to 0.23, y -0.13 to 0.13).
+Before step 2 or 5, reset the scene with `curl -X POST 127.0.0.1:8800/reset`. To play judge before step 5, move a block somewhere new: `curl -X POST 127.0.0.1:8800/move -d '{"name":"purple","x":0.20,"y":0.0}'`. Blocks and the tray must stay inside the blue box (x 0.13 to 0.23, y -0.13 to 0.13).
 
 **No Gemini key yet?** Add `--fake-gemini` to steps 4 and 5. A colour detector stands in for Gemini, so you can test everything else.
 
@@ -54,7 +54,7 @@ Before step 2 or 5, reset the scene with `curl -X POST 127.0.0.1:8800/reset`. To
 1. Open http://127.0.0.1:8810/hand and allow the camera. The hand model loads from Google's servers, so you need internet.
 2. Press **Start show**. The arm parks and takes a "before" photo.
 3. Hold one hand up in front of your laptop camera. The gripper follows it above the table: right and left on screen are right and left in the overhead view; up is away from the arm.
-4. Hold the gripper over a block and **pinch** thumb and index finger: the arm grabs it. Move to the bowl and pinch again: it drops it.
+4. Hold the gripper over a block and **pinch** thumb and index finger: the arm grabs it. Move to the tray and pinch again: it drops it.
 5. Press **Stop show**. The arm parks, takes an "after" photo, and saves the Show record in `records/`.
 6. Press Ctrl+C in the mirror tab, then run steps 4 and 5.
 
@@ -79,7 +79,7 @@ Ideas and "this felt awkward" notes are just as useful as bugs.
 
 | File | What it does |
 | --- | --- |
-| `show_sim.py` | The simulator: arm, mat, blocks, bowl, cameras; serves the live view and scene state on port 8800 |
+| `show_sim.py` | The simulator: arm, mat, blocks, tray, cameras; serves the live view and scene state on port 8800 |
 | `show_me_once.py` | The commands in the table above |
 | `showme/table.py` | Finds the 4 dots in the overhead photo and turns pixels into table positions |
 | `showme/skills.py` | `park`, `hover`, `pick_at`, `drop_at` on top of Hebbian's RUA SDK |

@@ -1,4 +1,4 @@
-"""MuJoCo plant for "Show me once": an SO-101 over a mat with foam blocks and a bowl.
+"""MuJoCo plant for "Show me once": an SO-101 over a mat with foam blocks and a low tray.
 
 Connects to the RUA station's plant socket (so101-socket profile) like sim.py does,
 and serves two cameras plus the scene state on http://127.0.0.1:8800:
@@ -6,13 +6,13 @@ and serves two cameras plus the scene state on http://127.0.0.1:8800:
   /live               both cameras and the scene state, refreshing
   /frame/top.jpg      overhead camera (what Gemini and the pixel-to-table code use)
   /frame/front.jpg    a front view for videos
-  /state              JSON: blocks, bowl, tip, gripper, pick/drop events
+  /state              JSON: blocks, tray, tip, gripper, pick/drop events
   POST /reset         put everything back where it started
-  POST /move          {"name": "purple", "x": 0.2, "y": 0.05}: move a block or the bowl
+  POST /move          {"name": "purple", "x": 0.2, "y": 0.05}: move a block or the tray
                       by hand, like a judge would
 
 Grasping is simplified on purpose: when the jaws close around a block it sticks to
-them, and it drops when they open (into the bowl if it is over the bowl). The arm,
+them, and it drops when they open (into the tray if it is over the tray). The arm,
 RUA and the camera pipeline are real; only the contact physics is skipped.
 """
 
@@ -46,7 +46,7 @@ BLOCKS = {  # name: colour, starting (x, y)
     "red": ((0.85, 0.15, 0.15), (0.21, 0.04)),
     "green": ((0.20, 0.70, 0.25), (0.22, 0.11)),
 }
-BOWL_START, BOWL_R, BOWL_WALL = (0.18, -0.08), 0.045, 0.03
+TRAY_START, TRAY_HALF, TRAY_WALL = (0.18, -0.08), 0.055, 0.025  # 11 cm square, walls under 3 cm
 CLOSE_BELOW, OPEN_ABOVE = 0.35, 0.6  # gripper angles (rad) that count as closed / open
 TOP_CAMERA = (*TABLE["camera_xy"], TABLE["camera_height"])
 FRONT_CAMERA = (0.62, -0.30, 0.40)
@@ -108,16 +108,15 @@ def build_model() -> mujoco.MjModel:
         b.name = f"block_{name}"
         g = b.add_geom(type=box, size=[HALF, HALF, HALF], material=f"foam_{name}", contype=0, conaffinity=0)
         g.name = f"block_{name}"
-    bowl = w.add_body(pos=[*BOWL_START, 0], mocap=True)
-    bowl.name = "bowl"
-    bowl.add_geom(type=cyl, size=[BOWL_R, 0.0015, 0], pos=[0, 0, 0.0015],
-                  rgba=[0.15, 0.35, 0.85, 1], contype=0, conaffinity=0)
-    for k in range(20):
-        a = 2 * np.pi * k / 20
-        seg = bowl.add_geom(type=box, size=[0.003, BOWL_R * np.pi / 20 + 0.001, BOWL_WALL / 2],
-                            pos=[BOWL_R * np.cos(a), BOWL_R * np.sin(a), BOWL_WALL / 2],
-                            rgba=[0.15, 0.35, 0.85, 1], contype=0, conaffinity=0)
-        seg.quat = [np.cos(a / 2), 0, 0, np.sin(a / 2)]
+    tray = w.add_body(pos=[*TRAY_START, 0], mocap=True)
+    tray.name = "tray"
+    blue = [0.15, 0.35, 0.85, 1]
+    tray.add_geom(type=box, size=[TRAY_HALF, TRAY_HALF, 0.0015], pos=[0, 0, 0.0015],
+                  rgba=blue, contype=0, conaffinity=0)
+    for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        tray.add_geom(type=box, pos=[sx * TRAY_HALF, sy * TRAY_HALF, TRAY_WALL / 2],
+                      size=[0.002 if sx else TRAY_HALF, 0.002 if sy else TRAY_HALF, TRAY_WALL / 2],
+                      rgba=blue, contype=0, conaffinity=0)
     tip = spec.body("gripper_frame_link")
     site = tip.add_site(size=[0.003, 0, 0], rgba=[1, 1, 0, 0])
     site.name = "tip"
@@ -139,7 +138,7 @@ class Plant:
         self.qadr = [self.m.joint(n).qposadr[0] for n in JOINTS]
         self.vadr = [self.m.joint(n).dofadr[0] for n in JOINTS]
         self.block_mocap = {n: self.m.body(f"block_{n}").mocapid[0] for n in BLOCKS}
-        self.bowl_mocap = self.m.body("bowl").mocapid[0]
+        self.tray_mocap = self.m.body("tray").mocapid[0]
         self.lock = threading.Lock()
         self.held: str | None = None
         self.held_offset = np.zeros(3)
@@ -156,14 +155,14 @@ class Plant:
     def reset(self) -> None:
         for name, (_, (x, y)) in BLOCKS.items():
             self.d.mocap_pos[self.block_mocap[name]] = [x, y, HALF]
-        self.d.mocap_pos[self.bowl_mocap] = [*BOWL_START, 0]
+        self.d.mocap_pos[self.tray_mocap] = [*TRAY_START, 0]
         self.held = None
         self.events.clear()
         mujoco.mj_forward(self.m, self.d)
 
     def move(self, name: str, x: float, y: float) -> None:
-        if name == "bowl":
-            self.d.mocap_pos[self.bowl_mocap] = [x, y, 0]
+        if name == "tray":
+            self.d.mocap_pos[self.tray_mocap] = [x, y, 0]
         elif name in BLOCKS:
             if self.held == name:
                 self.held = None
@@ -172,8 +171,11 @@ class Plant:
             raise KeyError(name)
         mujoco.mj_forward(self.m, self.d)
 
-    def bowl_xy(self) -> np.ndarray:
-        return self.d.mocap_pos[self.bowl_mocap][:2].copy()
+    def tray_xy(self) -> np.ndarray:
+        return self.d.mocap_pos[self.tray_mocap][:2].copy()
+
+    def in_tray(self, xy: np.ndarray, margin: float = 0.0) -> bool:
+        return bool(np.all(np.abs(xy - self.tray_xy()) < TRAY_HALF - margin))
 
     def _grasp_logic(self) -> None:
         tip = self.d.site("tip").xpos.copy()
@@ -193,12 +195,12 @@ class Plant:
         elif self.held is not None and g > OPEN_ABOVE:
             mid = self.block_mocap[self.held]
             xy = self.d.mocap_pos[mid][:2].copy()
-            in_bowl = np.hypot(*(xy - self.bowl_xy())) < BOWL_R - 0.008
+            in_tray = self.in_tray(xy, margin=0.006)
             below = sum(1 for n, other in self.block_mocap.items() if n != self.held
                         and np.hypot(*(self.d.mocap_pos[other][:2] - xy)) < 2 * HALF)
-            self.d.mocap_pos[mid] = [*xy, (0.003 if in_bowl else 0) + HALF + 2 * HALF * below]
+            self.d.mocap_pos[mid] = [*xy, (0.003 if in_tray else 0) + HALF + 2 * HALF * below]
             self.events.append({"t": round(self.d.time, 2), "event": "drop", "block": self.held,
-                                "at": [round(float(v), 3) for v in xy], "in_bowl": bool(in_bowl)})
+                                "at": [round(float(v), 3) for v in xy], "in_tray": in_tray})
             self.held = None
         if self.held is not None:
             self.d.mocap_pos[self.block_mocap[self.held]] = tip + self.held_offset
@@ -230,10 +232,9 @@ class Plant:
                 p = self.d.mocap_pos[mid]
                 blocks[name] = {"xy": [round(float(p[0]), 3), round(float(p[1]), 3)],
                                 "z": round(float(p[2]), 3), "held": self.held == name,
-                                "in_bowl": bool(np.hypot(*(p[:2] - self.bowl_xy())) < BOWL_R)
-                                and self.held != name}
+                                "in_tray": self.in_tray(p[:2]) and self.held != name}
             return {"blocks": blocks,
-                    "bowl": {"xy": [round(float(v), 3) for v in self.bowl_xy()], "radius": BOWL_R},
+                    "tray": {"xy": [round(float(v), 3) for v in self.tray_xy()], "half_size": TRAY_HALF},
                     "tip": [round(float(v), 3) for v in self.d.site("tip").xpos],
                     "gripper": round(float(self.d.qpos[self.qadr[5]]), 3),
                     "events": list(self.events)}

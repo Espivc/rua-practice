@@ -56,7 +56,7 @@ Image 1 is an overhead photo of the table BEFORE. Circle 1 marks where the robot
 grabbed something; circle 2 marks where it let go. Image 2 is the same table AFTER.
 Work out the task so it can be repeated even if objects are moved around later.
 Answer only JSON:
-{"task": "<one short instruction, like 'Put the purple block in the blue bowl'>",
+{"task": "<one short instruction, like 'Put the purple block in the blue tray'>",
  "object": "<short visual description of the object that was moved>",
  "target": "<short visual description of where it was put (an object or a place)>"}"""
 
@@ -72,20 +72,34 @@ Is it done now? Answer only JSON: {{"done": true or false, "why": "<a few words>
 
 
 # -- fake Gemini for the simulator: colour blobs instead of a model ----------------
-COLOURS = {  # rough RGB tests that work on the simulator's lighting
-    "red": lambda r, g, b: (r > 150) & (g < 90) & (b < 90),
-    "green": lambda r, g, b: (g > 120) & (r < 110) & (b < 110),
-    "purple": lambda r, g, b: (r > 90) & (b > 140) & (g < 90),
-    "blue": lambda r, g, b: (b > 170) & (r < 120) & (g > 60) & (g < 190),
+# Hue ranges on PIL's 0-255 HSV scale. Hue (not raw RGB) keeps purple apart from the
+# blue tray walls and the magenta dots (~212), which RGB thresholds mixed up.
+COLOURS = {
+    "red": [(0, 12), (245, 256)],
+    "green": [(70, 110)],
+    "blue": [(140, 172)],
+    "purple": [(180, 203)],
 }
 
 
+def _mask(rgb: np.ndarray, colour: str) -> np.ndarray:
+    hsv = np.array(Image.fromarray(rgb.astype(np.uint8)).convert("HSV")).astype(int)
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    hue = np.zeros(h.shape, bool)
+    for lo, hi in COLOURS[colour]:
+        hue |= (h >= lo) & (h < hi)
+    return hue & (s > 100) & (v > 60)
+
+
 def _blob(rgb: np.ndarray, colour: str) -> tuple[float, float] | None:
-    r, g, b = (rgb[..., i].astype(int) for i in range(3))
-    ys, xs = np.nonzero(COLOURS[colour](r, g, b))
+    """Centre of the main patch of this colour: median, then mean of pixels near it,
+    so a few stray pixels elsewhere in the photo don't drag the point off the object."""
+    ys, xs = np.nonzero(_mask(rgb, colour))
     if len(xs) < 30:
         return None
-    return float(ys.mean()), float(xs.mean())
+    my, mx = np.median(ys), np.median(xs)
+    near = np.hypot(ys - my, xs - mx) < 40
+    return float(ys[near].mean()), float(xs[near].mean())
 
 
 def _colour_word(text: str) -> str:
@@ -99,10 +113,10 @@ def fake_understand(before: bytes, events: list[dict]) -> dict:
     rgb = np.array(Image.open(io.BytesIO(before)).convert("RGB"))
     u, v = next(e["pixel_in_before"] for e in events if e["type"] == "pick")
     patch = rgb[max(0, v - 25):v + 25, max(0, u - 25):u + 25]
-    counts = {c: int(COLOURS[c](*(patch[..., i].astype(int) for i in range(3))).sum()) for c in ("red", "green", "purple")}
+    counts = {c: int(_mask(patch, c).sum()) for c in ("red", "green", "purple")}
     colour = max(counts, key=counts.get)
-    return {"task": f"Put the {colour} block in the blue bowl", "object": f"the {colour} block",
-            "target": "the blue bowl"}
+    return {"task": f"Put the {colour} block in the blue tray", "object": f"the {colour} block",
+            "target": "the blue tray"}
 
 
 def fake_point(rgb: np.ndarray, task: dict) -> dict:
@@ -116,8 +130,10 @@ def fake_point(rgb: np.ndarray, task: dict) -> dict:
 
 
 def fake_check(rgb: np.ndarray, task: dict) -> dict:
-    obj, target = _blob(rgb, _colour_word(task["object"])), _blob(rgb, _colour_word(task["target"]))
-    done = obj is not None and target is not None and np.hypot(obj[0] - target[0], obj[1] - target[1]) < 40
+    obj = _blob(rgb, _colour_word(task["object"]))
+    ys, xs = np.nonzero(_mask(rgb, _colour_word(task["target"])))
+    done = (obj is not None and len(xs) > 30
+            and ys.min() < obj[0] < ys.max() and xs.min() < obj[1] < xs.max())
     return {"done": bool(done), "why": "object is inside the target" if done else "object is not in the target"}
 
 

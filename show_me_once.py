@@ -4,7 +4,7 @@ Start the station and a simulator first:  ./start.sh show
 Then, in another terminal tab:
 
   uv run python show_me_once.py calibrate     check the camera sees the 4 dots; saves records/calibration.jpg
-  uv run python show_me_once.py pick-test     (simulator only) pick each block and drop it in the bowl
+  uv run python show_me_once.py pick-test     (simulator only) pick each block and drop it in the tray
   uv run python show_me_once.py mirror        open http://127.0.0.1:8810/hand: the arm follows your hand
   uv run python show_me_once.py understand    Gemini reads the latest Show record and names the task
   uv run python show_me_once.py do            Gemini repeats that task from the overhead camera
@@ -58,8 +58,8 @@ async def pick_test() -> None:
         for name in scene()["blocks"]:
             s = scene()
             await robot.pick_at(*s["blocks"][name]["xy"])
-            await robot.drop_at(*s["bowl"]["xy"])
-            print(f"{name:7} in the bowl: {'yes' if scene()['blocks'][name]['in_bowl'] else 'NO'}")
+            await robot.drop_at(*s["tray"]["xy"])
+            print(f"{name:7} in the tray: {'yes' if scene()['blocks'][name]['in_tray'] else 'NO'}")
         await robot.park()
 
 
