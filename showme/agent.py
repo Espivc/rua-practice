@@ -72,7 +72,9 @@ Rules:
   tools refuse with an error; do not try to work around it.
 - Photo directions: the arm's base is at the bottom of the photo. Up in the photo is +X
   (away from the arm); left in the photo is +Y.
-- print() what you want to know; printed text comes back to you. Keep cells short.
+- print() what you want to know; printed text comes back to you. Always print what
+  pick_at returns. When you are confident, do several steps in one cell (for example: pick,
+  check it is holding, place); each model call is slow, so fewer, fuller cells are better.
 - After picking and placing, look again before deciding the job is done.
 - If you are unsure what the job means, where something goes, or something unexpected is
   in the way, use robo.ask_human. Never guess when a wrong move could break something.
