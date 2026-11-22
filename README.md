@@ -190,7 +190,7 @@ Every tool checks the arm's reach before it moves. The scripted repeat stays as 
 - **Gemini returns 403:** Google rejects API keys with no restriction. In AI Studio, add an API restriction to the key (Generative Language API).
 - **"Only one program can move the arm at a time":** stop the other command with Ctrl+C, wait a few seconds, try again.
 - **Something stuck:** run `./start.sh show` again; it restarts the station and the simulator.
-- **Found a bug or an idea?** Open an [issue](https://github.com/Espivc/rua-practice/issues) with your computer, the step, a screenshot and the last lines of `logs/sim.log` and `logs/station.log`.
+- **Found a problem or have an idea?** Open an [issue](https://github.com/Espivc/rua-practice/issues/new/choose) and pick **Something went wrong** or **Idea or feedback**: the form asks for everything needed. Never paste keys or passwords.
 
 ## Acknowledgements
 
