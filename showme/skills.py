@@ -14,6 +14,7 @@ from contextlib import asynccontextmanager
 
 from hebbian_rua import StationClient
 from hebbian_rua.client.contract.station_api import ArmMode, GraspOrientation, PreviewRefused
+from hebbian_rua.client.station_types import LeaseHeldElsewhere
 
 from showme.table import in_safe_box, load_table
 
@@ -43,12 +44,22 @@ class Robot:
     async def connect(cls, task: str = "show me once", server: str = STATION):
         async with StationClient(server) as station:
             arm = station.arm(ARM)
-            async with station.holding_lease(task) as lease:
+            try:
+                holding = station.holding_lease(task)
+                lease = await holding.__aenter__()
+            except LeaseHeldElsewhere as error:
+                raise SystemExit(
+                    f"{error}. Only one program can move the arm at a time: stop the other one "
+                    "with Ctrl+C in its terminal tab (or wait a few seconds if you just closed it)."
+                ) from None
+            try:
                 if (await arm.state()).mode != ArmMode.holding:
                     enabled = await arm.enable()
                     if not enabled.completed:
                         raise SkillError(f"Could not enable the arm: {enabled.outcome.value} {enabled.detail}")
                 yield cls(station, lease)
+            finally:
+                await holding.__aexit__(None, None, None)
 
     async def _check(self, result, what: str) -> None:
         if not result.completed or result.was_limited:

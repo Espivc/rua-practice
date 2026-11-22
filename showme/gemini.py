@@ -1,0 +1,189 @@
+"""Gemini's part of Show me once.
+
+understand: from the Show record (before photo with the pick and drop spots marked,
+            and the after photo), Gemini writes the task as one sentence, plus what to
+            pick and where it goes. Saved as task.json in the record folder.
+repeat:     Gemini looks at a fresh overhead photo, points at the object and the target;
+            our code turns the points into table positions and RUA picks and drops.
+            Gemini then checks the result in a new photo, and we retry up to 3 times.
+
+Set GEMINI_API_KEY in a .env file in this folder (it is never committed). Choose the model
+with GEMINI_MODEL (default gemini-4-argon). --fake-gemini answers from colours in the
+image instead (simulator only), so the whole loop can be tested without a key.
+"""
+
+import io
+import json
+import os
+import time
+from pathlib import Path
+
+import numpy as np
+from hebbian_rua.client.environment import load_environment
+from PIL import Image, ImageDraw, ImageFont
+
+from showme.camera import OverheadCamera
+from showme.skills import Robot, SkillError
+from showme.table import TableMap, in_safe_box
+
+MODEL_DEFAULT = "gemini-4-argon"
+ATTEMPTS = 3
+
+
+# -- talking to Gemini ------------------------------------------------------------
+async def ask(prompt: str, images: list[bytes]) -> dict:
+    """One Gemini call with images; the answer must be JSON."""
+    from google import genai
+    from google.genai import types
+
+    load_environment()
+    if not os.environ.get("GEMINI_API_KEY"):
+        raise SystemExit("No GEMINI_API_KEY. Put GEMINI_API_KEY=... in a .env file in the rua-practice folder.")
+    client = genai.Client()
+    parts = [types.Part.from_bytes(data=jpeg, mime_type="image/jpeg") for jpeg in images]
+    started = time.monotonic()
+    response = await client.aio.models.generate_content(
+        model=os.environ.get("GEMINI_MODEL", MODEL_DEFAULT),
+        contents=[*parts, prompt],
+        config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.0),
+    )
+    print(f"[gemini] answered in {time.monotonic() - started:.1f}s", flush=True)
+    return json.loads(response.text)
+
+
+UNDERSTAND_PROMPT = """You are watching a person teach a robot arm by demonstration.
+Image 1 is an overhead photo of the table BEFORE. Circle 1 marks where the robot's gripper
+grabbed something; circle 2 marks where it let go. Image 2 is the same table AFTER.
+Work out the task so it can be repeated even if objects are moved around later.
+Answer only JSON:
+{"task": "<one short instruction, like 'Put the purple block in the blue bowl'>",
+ "object": "<short visual description of the object that was moved>",
+ "target": "<short visual description of where it was put (an object or a place)>"}"""
+
+POINT_PROMPT = """Overhead photo of a robot work table. Find:
+- object: {object}
+- target: {target}
+Point at the centre of the TOP of the object, and at the centre of the target.
+Points are [y, x], each from 0 to 1000 across the image (0,0 is the top-left).
+If one is not visible, use null. Answer only JSON: {{"object": [y, x] or null, "target": [y, x] or null}}"""
+
+CHECK_PROMPT = """Overhead photo of a robot work table. The task was: {task}
+Is it done now? Answer only JSON: {{"done": true or false, "why": "<a few words>"}}"""
+
+
+# -- fake Gemini for the simulator: colour blobs instead of a model ----------------
+COLOURS = {  # rough RGB tests that work on the simulator's lighting
+    "red": lambda r, g, b: (r > 150) & (g < 90) & (b < 90),
+    "green": lambda r, g, b: (g > 120) & (r < 110) & (b < 110),
+    "purple": lambda r, g, b: (r > 90) & (b > 140) & (g < 90),
+    "blue": lambda r, g, b: (b > 170) & (r < 120) & (g > 60) & (g < 190),
+}
+
+
+def _blob(rgb: np.ndarray, colour: str) -> tuple[float, float] | None:
+    r, g, b = (rgb[..., i].astype(int) for i in range(3))
+    ys, xs = np.nonzero(COLOURS[colour](r, g, b))
+    if len(xs) < 30:
+        return None
+    return float(ys.mean()), float(xs.mean())
+
+
+def _colour_word(text: str) -> str:
+    for word in COLOURS:
+        if word in text.lower():
+            return word
+    raise ValueError(f"fake Gemini only knows colours {list(COLOURS)}; got '{text}'")
+
+
+def fake_understand(before: bytes, events: list[dict]) -> dict:
+    rgb = np.array(Image.open(io.BytesIO(before)).convert("RGB"))
+    u, v = next(e["pixel_in_before"] for e in events if e["type"] == "pick")
+    patch = rgb[max(0, v - 25):v + 25, max(0, u - 25):u + 25]
+    counts = {c: int(COLOURS[c](*(patch[..., i].astype(int) for i in range(3))).sum()) for c in ("red", "green", "purple")}
+    colour = max(counts, key=counts.get)
+    return {"task": f"Put the {colour} block in the blue bowl", "object": f"the {colour} block",
+            "target": "the blue bowl"}
+
+
+def fake_point(rgb: np.ndarray, task: dict) -> dict:
+    h, w = rgb.shape[:2]
+
+    def norm(p):
+        return None if p is None else [p[0] / h * 1000, p[1] / w * 1000]
+
+    return {"object": norm(_blob(rgb, _colour_word(task["object"]))),
+            "target": norm(_blob(rgb, _colour_word(task["target"])))}
+
+
+def fake_check(rgb: np.ndarray, task: dict) -> dict:
+    obj, target = _blob(rgb, _colour_word(task["object"])), _blob(rgb, _colour_word(task["target"]))
+    done = obj is not None and target is not None and np.hypot(obj[0] - target[0], obj[1] - target[1]) < 40
+    return {"done": bool(done), "why": "object is inside the target" if done else "object is not in the target"}
+
+
+# -- drawing marks on photos (for Gemini, and for the team to see what happened) ---
+def _mark(jpeg: bytes, points: list[tuple[float, float, str]]) -> bytes:
+    img = Image.open(io.BytesIO(jpeg)).convert("RGB")
+    draw = ImageDraw.Draw(img)
+    font = ImageFont.load_default(size=22)
+    for u, v, label in points:
+        draw.ellipse([u - 16, v - 16, u + 16, v + 16], outline=(255, 140, 0), width=4)
+        draw.text((u + 20, v - 14), label, fill=(255, 140, 0), font=font, stroke_width=2, stroke_fill=(0, 0, 0))
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=90)
+    return buf.getvalue()
+
+
+# -- the two steps -------------------------------------------------------------------
+async def understand(record: Path, camera_name: str = "sim", fake: bool = False) -> dict:
+    before, after = (record / "before.jpg").read_bytes(), (record / "after.jpg").read_bytes()
+    events = json.loads((record / "events.json").read_text())["events"]
+    marks = [(*e["pixel_in_before"], str(i + 1)) for i, e in enumerate(events) if "pixel_in_before" in e]
+    marked = _mark(before, marks)
+    (record / "before_marked.jpg").write_bytes(marked)
+    task = fake_understand(before, events) if fake else await ask(UNDERSTAND_PROMPT, [marked, after])
+    (record / "task.json").write_text(json.dumps(task, indent=2))
+    print(f"Task: {task['task']}\n  pick:  {task['object']}\n  place: {task['target']}")
+    return task
+
+
+async def repeat(record: Path, camera_name: str = "sim", fake: bool = False) -> bool:
+    task = json.loads((record / "task.json").read_text())
+    print(f"Repeating: {task['task']}")
+    async with Robot.connect("show me once: repeat") as robot:
+        camera = OverheadCamera.from_name(camera_name, robot.station)
+        for attempt in range(1, ATTEMPTS + 1):
+            await robot.park()
+            jpeg = await camera.jpeg()
+            rgb = np.array(Image.open(io.BytesIO(jpeg)).convert("RGB"))
+            tm = TableMap.from_image(rgb, robot.table)
+            points = fake_point(rgb, task) if fake else await ask(POINT_PROMPT.format(**task), [jpeg])
+            if not points.get("object") or not points.get("target"):
+                print(f"attempt {attempt}: Gemini can't see {'the object' if not points.get('object') else 'the target'}")
+                continue
+            ox, oy = tm.point_to_table(points["object"], robot.table["block_height"])
+            tx, ty = tm.point_to_table(points["target"], 0.0)
+            h, w = rgb.shape[:2]
+            (record / f"repeat_{attempt}.jpg").write_bytes(_mark(jpeg, [
+                (points["object"][1] / 1000 * w, points["object"][0] / 1000 * h, "pick"),
+                (points["target"][1] / 1000 * w, points["target"][0] / 1000 * h, "place")]))
+            print(f"attempt {attempt}: pick at ({ox:.3f}, {oy:.3f}), place at ({tx:.3f}, {ty:.3f})")
+            if not (in_safe_box(ox, oy, robot.table) and in_safe_box(tx, ty, robot.table)):
+                print("  outside the safe box: move the object or the target back onto the work area")
+                return False
+            try:
+                await robot.pick_at(ox, oy)
+                await robot.drop_at(tx, ty)
+            except SkillError as error:
+                print(f"  move failed: {error}")
+                continue
+            await robot.park()
+            check_jpeg = await camera.jpeg()
+            check_rgb = np.array(Image.open(io.BytesIO(check_jpeg)).convert("RGB"))
+            verdict = fake_check(check_rgb, task) if fake else await ask(CHECK_PROMPT.format(**task), [check_jpeg])
+            (record / f"result_{attempt}.jpg").write_bytes(check_jpeg)
+            print(f"  done: {verdict.get('done')} ({verdict.get('why', '')})")
+            if verdict.get("done"):
+                return True
+    print("Gave up after 3 attempts")
+    return False
