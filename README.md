@@ -101,6 +101,8 @@ Then, in a second terminal:
 
 **Test the vision without the arm:** put the printed mat under a USB webcam with a few objects on it, then run `uv run python show_me_once.py vision-test --camera usb:1` (on a Mac, `usb:0` is usually the built-in camera). Gemini lists every object; you get each one's position on the table, whether the arm can reach and grip it, and a marked photo in `records/vision-<time>/`. Put one object in the middle of the OK square to measure the error in millimetres; add `--runs 3` to see how steady it is. Needs a Gemini key. No A3 printer? Print `mat_A4_practice.pdf` on A4 at 100% and add `--practice-mat`: same markers and an OK square, for camera tests only (the arm needs the A3 mat).
 
+**Make the 1-minute demo video:** drop your clips into `film/` with the names in `video_shots.json` (`1_show.mp4`, `3_plan.jpg`, ...), add `film/voiceover.m4a` if you have one, then run `uv run python show_me_once.py make-video`. It builds `records/demo.mp4` (60 s, 1080p, captions and title cards) in under a minute; a missing clip becomes a placeholder. `record-sim --out film/4_do.mp4 --seconds 30` records simulator footage; then set `corner_note` to `"Simulator"` in `video_shots.json` so the video says so.
+
 No Gemini key yet? Add `--fake-gemini` to steps 4 and 5: a colour detector stands in so you can test everything else. Only one command can drive the arm at a time, so stop the previous one with Ctrl+C.
 
 <details>

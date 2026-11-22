@@ -16,8 +16,9 @@ logs/
 *.jpg
 *.zip
 
-# Show me once records (photos and logs from each run)
+# Show me once records (photos and logs from each run) and video clips
 records/
+film/
 
 # README pictures are part of the repo
 !media/**/*.jpg
