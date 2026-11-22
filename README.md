@@ -1,10 +1,10 @@
 <p align="center">
-  <img alt="A simulated SO-101 arm carrying a purple block over a tray on the printed A3 mat" src="./media/readme/hero.jpg" width="420px">
+  <img alt="A simulated SO-101 arm sorting parts: a red-marked reject goes into the tray on the printed A3 mat" src="./media/readme/hero.jpg" width="460px">
 </p>
 
 <h1 align="center">Show me once</h1>
 
-<p align="center"><b>Teach a robot arm a task by doing it once with your hand. It understands what you did, and repeats it, even after the scene has changed.</b></p>
+<p align="center"><b>Teach a robot a job in 10 seconds. Show it once, by hand or in a phone video; a Gemini 4 agent works out the rule, shows its plan, does the job, and asks when it meets something new.</b></p>
 
 <div align="center">
 
@@ -21,23 +21,27 @@ Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapor
 
 > **The goal: teach a robot a job in 10 seconds.** A small workshop or warehouse can't afford a robot programmer. A worker shows the arm a job once, by hand, for example sorting good parts from rejects. A Gemini 4 agent then does the job on its own, adapts when things move, and asks *"can you show me?"* when it meets something new. See [Where we're heading](#where-were-heading) for what is built and what is next.
 
-✋ **Show, don't program.** A webcam tracks your hand and the arm mirrors it live. Pinch to grab, pinch again to drop.
+✋ **Show, don't program.** Show the job once: a webcam tracks your hand and the arm mirrors it live (pinch to grab, pinch again to drop), or film it on your phone and Gemini watches the clip.
 
-🧠 **Understand, not replay.** Gemini 4 looks at the before and after photos and names the task ("put the purple block in the tray"), so the robot learns the *goal*, not a recording of joint angles.
+🧠 **Learn the rule, not a recording.** Gemini 4 Carbon works out *why* you moved things ("plain parts go on the OK area, red-marked parts in the reject tray"), so the robot can sort parts it has never seen in places they have never been.
 
-🔎 **Works after things move.** Move the block, move the tray: Gemini finds them again, and a printed ArUco mat turns camera pixels into table positions to the millimetre.
+🤖 **An agent does the job.** Gemini 4 Hydrogen writes each step as a short Python cell against tested robot skills, sees the result and the newest photo, and carries on until the job is done.
 
-✅ **Checks its own work.** A grip check notices when the jaws closed on nothing, so a missed grab is never learned or counted. After each attempt Gemini looks at the table; if the task isn't done, the arm looks again and retries.
+🗺️ **Shows its plan before it moves.** Every pick and place is drawn on the photo first; the arm refuses anything it didn't show. Add `--approve-plans` and a person says yes before each plan runs.
 
-🛡️ **Safe by design.** Every move goes through Hebbian's RUA SDK with reach checks, a fixed work zone and a parked pose that keeps the camera's view clear.
+🙋 **Asks when unsure.** A part it has never seen? It asks *"can you show me?"*, by voice or on screen, and follows the answer.
+
+✅ **Checks its own work.** A grip check notices when the jaws closed on nothing, and a photo after every placement shows where the part really landed.
+
+🛡️ **Safe by design.** Every move goes through Hebbian's RUA SDK with reach checks, a fixed work zone and a parked pose that keeps the camera's view clear. A printed ArUco mat turns camera pixels into table positions to the millimetre.
 
 🔊 **Optional voice.** The robot can narrate what it's doing and take "start" / "stop" by voice while your hand is busy.
 
 ## Demo
 
 <p align="center">
-  <img alt="Full demo in the simulator: show by hand, understand, the block is moved, the arm repeats the task" src="./media/readme/demo.gif" width="800px">
-  <br><sub>The whole loop in the simulator (about 3× speed). Left: the overhead camera Gemini sees. Right: side view.</sub>
+  <img alt="The sorting job in the simulator: the demonstration, the rule, the plan drawn on the photo, the arm sorting, the robot asking about a new part, the finished table" src="./media/readme/demo.gif" width="720px">
+  <br><sub>The sorting job in the simulator, from our draft demo video (the real arm is filmed on the day).</sub>
 </p>
 
 ## How it works
@@ -46,10 +50,10 @@ Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapor
   <img alt="Show, understand, find, do and check" src="./media/readme/how_it_works.svg" width="900px">
 </p>
 
-1. **Show.** The browser tracks your hand with MediaPipe and streams it to the arm through RUA about 10 times a second. Each pinch is logged with where it happened, and the overhead camera takes a photo before and after.
-2. **Understand.** Gemini 4 gets both photos with the grab and drop spots marked, and answers in JSON: the task, the object, the target.
-3. **Find.** For every attempt Gemini points at the object and the target in a fresh overhead photo. The four ArUco markers on the mat give a pixel-to-table homography, with a correction for the object's height.
-4. **Do and check.** RUA picks with the gripper pointing straight down and places it on the target, then parks. Gemini checks the result; up to 3 attempts.
+1. **Show.** The browser tracks your hand with MediaPipe and streams it to the arm through RUA about 10 times a second; each pinch is logged with where it happened, with an overhead photo before and after. Or film the job on a phone and Gemini watches the clip.
+2. **Understand.** Gemini 4 Carbon gets the demonstration (before and after photos with every grab and drop marked, or the video) and writes the rule.
+3. **Plan.** The agent takes an overhead photo; Gemini 4 Hydrogen points at the parts, and the mat's four ArUco markers turn pixels into table positions, with a correction for each part's height. The plan is drawn on the photo and shown before anything moves.
+4. **Do and check.** RUA picks with the gripper pointing straight down and places each part in a free spot, with a grip check after every close and a photo after every placement. Anything new or unclear, the agent asks the person.
 
 ### Where Gemini 4 and the RUA SDK are used
 
@@ -159,18 +163,27 @@ If your camera height differs from 62 cm, put it in `table.json` (`camera_height
 <summary><b>Project layout</b></summary>
 
 ```
-show_me_once.py      The command line: calibrate, pick-test, mirror, understand, do
+show_me_once.py      The command line: every step below (run it with --help for the list)
 showme/
-  skills.py          park, hover, pick_at, drop_at on top of Hebbian's RUA SDK, with reach checks
+  agent.py           The agent: Gemini writes Python cells against robo (look, show_plan, pick_at,
+                     place_at, ask_human, done); the agent page on :8811
+  models.py          Which Gemini 4 model does which step (Hydrogen fast, Carbon deep, Argon fallback)
+  skills.py          park, hover, pick_at, drop_at on top of Hebbian's RUA SDK, with reach and grip checks
   mirror.py          Mirror mode: hand → arm streaming, pinch to grab/drop, the Show record
   hand.html          Browser page: MediaPipe hand tracking, overhead view, optional voice
-  gemini.py          Gemini 4: understand the Show record, point at objects, check the result
-  table.py           ArUco markers → pixel-to-table homography, with height correction
-  camera.py          Overhead camera: the simulator, or a real camera through RUA
-show_sim.py          MuJoCo simulator: arm, mat, blocks, tray, cameras, scene API on :8800
+  gemini.py          Gemini 4: understand a demonstration or a video, point at objects, check results
+  table.py           ArUco markers → pixel-to-table homography, with height correction; the OK spots
+  camera.py          Overhead camera: the simulator, a real camera through RUA, or a USB webcam
+  calibrate_arm.py   The arm measures where its base really stands
+  grip_check.py      Sets the threshold that spots missed grabs on the real arm
+  vision_test.py     No arm needed: how well Gemini finds real objects on the mat
+  bench.py           Hands-off test bench: the agent on random tables in the simulator
+  make_video.py      The 1-minute demo video from a folder of clips
+show_sim.py          MuJoCo simulator: arm, mat, parts, tray, cameras, scene API on :8800
 table.json           Table layout: the one source for the simulator, the code and the mat
-print_mat.py         Makes mat_A3.pdf from table.json
-start.sh             Starts the RUA station and a simulator
+print_mat.py         Makes mat_A3.pdf (and the A4 practice mat) from table.json
+video_shots.json     The demo video's shot list
+start.sh             Starts the RUA station with a simulator, or with the real arm
 sim.py, press_test.py  An earlier practice task: pressing buttons on a pump panel
 ```
 
@@ -181,27 +194,24 @@ sim.py, press_test.py  An earlier practice task: pressing buttons on a pump pane
 - **Small reach pointing down.** The SO-101 can only hover about 6 cm above the table, between 13 and 23 cm in front of its base. That sets the work zone and the tray height.
 - **Simplified grasping in the simulator.** A block sticks to the jaws when they close around it. Real foam cubes can slip, so the real arm still needs grip tuning.
 - **2D understanding.** Gemini reasons from a top-down photo; heights come from `table.json`, not from depth sensing.
-- **One object per task** for now: pick one thing, place it in one target.
+- **One part size per job** for now: grip height, jaw opening and the camera's height correction all assume 4 cm parts (`table.json`).
 
 ## Where we're heading
 
-**Built and tested in the simulator:** hand-mirroring with pinch to grab, the grip check, the Show record, Gemini understanding the task, and a scripted repeat that works after the block and the tray are moved (tested with a stand-in for Gemini).
+**Built and tested in the simulator:** hand-mirroring with pinch to grab, teaching by phone video, the agent loop (Gemini 4 writes each step against our tested skills), the plan drawn before every move, asking the person when unsure, the grip check, arm self-calibration, and a hands-off test bench (`eval`) that scores the agent on random tables.
 
-**Next: an agent in the loop.** Today a fixed script runs the repeat (pick, place, check, retry) and Gemini only names and points. Next, Gemini 4 drives the job itself through RUA's agent loop, step by step, with tools we write and test:
+**The demo job: sorting parts.** Show one good part onto the printed OK area and one marked part into the reject tray. The agent states the rule it learned and sorts the rest into free spots. When a judge adds a part it has never seen, it asks to be shown.
 
-| Tool | What it does |
+| Agent tool | What it does |
 | --- | --- |
 | `look` | Takes an overhead photo; pixels map to table positions through the mat's markers |
+| `show_plan(moves)` | Draws every planned pick and place on the photo before anything moves |
 | `pick_at(x, y)` | Picks up what is there; reports "missed" if the gripper closed on nothing |
-| `place_at(x, y)` | Puts down what is held |
-| `ask_human(question)` | Asks the person, or asks them to show it by hand |
+| `place_at(x, y)` | Puts down what is held, then takes a photo to check where it landed |
+| `ask_human(question)` | Asks the person, by voice or on the agent page |
 | `done` | Ends the job when the photo shows it is finished |
 
-Every tool checks the arm's reach before it moves. The scripted repeat stays as a switch for the stage.
-
-**The demo job: sorting parts.** Show one good part onto a printed OK square and one marked part into a reject tray. The agent states the rule it learned and sorts the rest. When a judge adds a part it has never seen, it asks to be shown.
-
-**Next:** per-object sizes, so bottles and soft toys each get the right grip; practising the job in the simulator twin before the real arm moves.
+**Next:** testing on the real arm, per-object sizes so bottles and soft toys each get the right grip, and practising the job in the simulator twin before the real arm moves.
 
 ## Troubleshooting
 
