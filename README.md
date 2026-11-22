@@ -8,7 +8,7 @@
 
 <div align="center">
 
-[![Hebbian RUA SDK](https://img.shields.io/badge/Hebbian-RUA%20SDK%200.1.2-6f42c1)](https://github.com/Hebbian-Robotics/rua)
+[![Hebbian RUA SDK](https://img.shields.io/badge/Hebbian-RUA%20SDK%200.1.3-6f42c1)](https://github.com/Hebbian-Robotics/rua)
 [![Gemini 4](https://img.shields.io/badge/Google-Gemini%204-4285F4?logo=googlegemini&logoColor=white)](https://ai.google.dev)
 [![SO-101](https://img.shields.io/badge/arm-SO--101-FFD21E)](https://huggingface.co/docs/lerobot/so101)
 [![MuJoCo](https://img.shields.io/badge/sim-MuJoCo%204-1f6feb)](https://mujoco.org)
@@ -28,6 +28,10 @@ Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapor
 🤖 **An agent does the job.** Gemini 4 Hydrogen writes each step as a short Python cell against tested robot skills, sees the result and the newest photo, and carries on until the job is done.
 
 🗺️ **Shows its plan before it moves.** Every pick and place is drawn on the photo first; the arm refuses anything it didn't show. Add `--approve-plans` and a person says yes before each plan runs.
+
+🗣️ **Explain as you show.** Say it while you do it ("red stickers are rejects"): the hand page hears you, a phone video carries your voice, and Gemini treats your words as the strongest clue to the rule.
+
+📋 **Hands over a shift report.** When the job ends, a one-page report: parts to the OK area and elsewhere, misses, the questions it asked and the answers, time taken, the table before and after, and every plan it showed. It opens from the agent page and is saved as `report.html`.
 
 🙋 **Asks when unsure.** A part it has never seen? It asks *"can you show me?"*, by voice or on screen, and follows the answer.
 
@@ -52,7 +56,7 @@ Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapor
 
 1. **Show.** The browser tracks your hand with MediaPipe and streams it to the arm through RUA about 10 times a second; each pinch is logged with where it happened, with an overhead photo before and after. Or film the job on a phone and Gemini watches the clip.
 2. **Understand.** Gemini 4 Carbon gets the demonstration (before and after photos with every grab and drop marked, or the video) and writes the rule.
-3. **Plan.** The agent takes an overhead photo; Gemini 4 Hydrogen points at the parts, and the mat's four ArUco markers turn pixels into table positions, with a correction for each part's height. The plan is drawn on the photo and shown before anything moves.
+3. **Plan.** The agent takes an overhead photo; Gemini 4 Hydrogen points at the parts, OpenCV finds each part's exact centre around that point (the mat is printed in greys, so parts stand out), and the mat's four ArUco markers turn pixels into table positions, with a correction for each part's height. The plan is drawn on the photo and shown before anything moves.
 4. **Do and check.** RUA picks with the gripper pointing straight down and places each part in a free spot, with a grip check after every close and a photo after every placement. Anything new or unclear, the agent asks the person.
 
 ### Where Gemini 4 and the RUA SDK are used
@@ -99,7 +103,7 @@ Then, in a second terminal:
 
 **Agent:** `uv run python show_me_once.py agent` lets an AI model do the job itself by writing short Python cells against our tested skills (look, pick, place, ask the human, done). Watch it, and answer its questions by typing or speaking, at http://127.0.0.1:8811/agent. Every run is saved in the Show record's folder. Before the arm moves, the agent draws its plan on the photo (green circle: pick, blue square: place) and shows it on that page; any pick or place it didn't show first is refused. Add `--approve-plans` to make it wait for your OK on each plan. Models: fast steps use Gemini 4 Hydrogen and working out the job uses Gemini 4 Carbon, falling back to Gemini 4 Argon if your key can't use them (change them in `.env`, see `.env.example`; OpenRouter or your own server also work); `--fake-brain` runs a scripted stand-in with no model at all.
 
-**The sorting job:** `./start.sh sorting`, then `uv run python show_me_once.py sim-demo` (records a demonstration without a hand and plays judge; add `--odd` for a part the robot has never seen), then `agent`.
+**The sorting job:** `./start.sh sorting`, then `uv run python show_me_once.py sim-demo` (add `--said "red stickers are rejects"` to include a spoken explanation) (records a demonstration without a hand and plays judge; add `--odd` for a part the robot has never seen), then `agent`.
 
 **Teach by video instead:** `uv run python show_me_once.py understand --video clip.mp4` lets Gemini watch a short phone clip of the job and write the rule; then run `agent`. Needs a Gemini key.
 
@@ -178,7 +182,10 @@ showme/
   grip_check.py      Sets the threshold that spots missed grabs on the real arm
   vision_test.py     No arm needed: how well Gemini finds real objects on the mat
   bench.py           Hands-off test bench: the agent on random tables in the simulator
+  report.py          The shift report at the end of each job
   make_video.py      The 1-minute demo video from a folder of clips
+  refine.py          Gemini says what, OpenCV finds exactly where: a part's centre to the millimetre
+  doctor.py          Checks key, Gemini models, station, camera and markers before a session
 show_sim.py          MuJoCo simulator: arm, mat, parts, tray, cameras, scene API on :8800
 table.json           Table layout: the one source for the simulator, the code and the mat
 print_mat.py         Makes mat_A3.pdf (and the A4 practice mat) from table.json
@@ -215,6 +222,7 @@ sim.py, press_test.py  An earlier practice task: pressing buttons on a pump pane
 
 ## Troubleshooting
 
+- **Not sure what's wrong?** Run `uv run python show_me_once.py doctor` (add `--camera usb:1` or `--camera table`): it checks the key, which Gemini 4 models it can use, the station, the camera and the mat markers, and says how to fix each problem.
 - **Gemini returns 403:** Google rejects API keys with no restriction. In AI Studio, add an API restriction to the key (Generative Language API).
 - **"Only one program can move the arm at a time":** stop the other command with Ctrl+C, wait a few seconds, try again.
 - **Something stuck:** run `./start.sh show` again; it restarts the station and the simulator.

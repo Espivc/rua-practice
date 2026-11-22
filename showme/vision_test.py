@@ -31,6 +31,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from showme.camera import OverheadCamera
+from showme.refine import refine
 from showme.table import TableMap, in_safe_box, load_table
 
 HERE = Path(__file__).resolve().parent.parent
@@ -77,16 +78,18 @@ def _fake_objects(tm: TableMap, table: dict) -> dict:
     return {"objects": objects}
 
 
-def _measure(obj: dict, tm: TableMap, table: dict) -> dict:
+def _measure(obj: dict, tm: TableMap, table: dict, rgb: np.ndarray) -> dict:
     """Gemini's answer for one object -> table position, size and what the arm can do."""
     guess = obj.get("height_cm")
     height = min(max(float(guess), 0.0) / 100, MAX_GUESS_HEIGHT_M) if isinstance(guess, (int, float)) else 0.04
     x, y = tm.point_to_table(obj["top"], height)
+    fx, fy, refined = refine(rgb, tm, x, y, height)
     ymin, xmin, ymax, xmax = obj["box"]
     corners = [tm.point_to_table([py, px], height) for py in (ymin, ymax) for px in (xmin, xmax)]
     size = sorted([max(c[0] for c in corners) - min(c[0] for c in corners),
                    max(c[1] for c in corners) - min(c[1] for c in corners)])
-    return {"name": str(obj.get("name", "object")), "x": x, "y": y, "height": height,
+    return {"name": str(obj.get("name", "object")), "x": x, "y": y, "fx": fx, "fy": fy, "refined": refined,
+            "height": height,
             "narrow": size[0], "long": size[1],
             "reachable": in_safe_box(x, y, table), "grippable": size[0] <= MAX_GRIP_WIDTH_M and height <= MAX_HEIGHT_M,
             "box": obj["box"], "top": obj["top"], "truth": obj.get("truth")}
@@ -159,7 +162,7 @@ async def vision_test(camera_name: str, runs: int = 1, fake: bool = False, pract
             except ValueError as error:
                 raise SystemExit(f"{error} Photo saved: {folder.relative_to(RECORDS.parent)}/photo_{run}.jpg")
             answer = _fake_objects(tm, table) if fake else await gemini.ask(DETECT_PROMPT, [jpeg])
-            found = [_measure(o, tm, table) for o in answer.get("objects", []) if o.get("top") and o.get("box")]
+            found = [_measure(o, tm, table, rgb) for o in answer.get("objects", []) if o.get("top") and o.get("box")]
             ok_px = tm.table_to_pixel(*table["ok_zone"]["xy"])
             (folder / f"marked_{run}.jpg").write_bytes(_draw(jpeg, found, ok_px))
             report.append(f"\nPhoto {run}: Gemini found {len(found)} object(s)")
@@ -172,10 +175,11 @@ async def vision_test(camera_name: str, runs: int = 1, fake: bool = False, pract
     on_ok = [min(found, key=lambda f: math.dist((f["x"], f["y"]), ok)) for found in all_runs if found]
     on_ok = [f for f in on_ok if math.dist((f["x"], f["y"]), ok) < OK_MATCH_M]
     if on_ok:
-        errors = [math.dist((f["x"], f["y"]), ok) * 1000 for f in on_ok]
-        worst = max(errors)
+        worst = max(math.dist((f["x"], f["y"]), ok) * 1000 for f in on_ok)
+        refined = max(math.dist((f["fx"], f["fy"]), ok) * 1000 for f in on_ok)
         report.append(f"\nAccuracy: the object on the OK square is {worst:.1f} mm from the square's centre "
-                      f"at worst ({_grade(worst)}).")
+                      f"at worst by Gemini's point ({_grade(worst)}), {refined:.1f} mm after the OpenCV centre "
+                      f"step ({_grade(refined)}; {on_ok[-1]['refined']}).")
     else:
         report.append("\nAccuracy: no object on the OK square. Put one exactly in its middle to measure this.")
     if runs > 1 and all_runs[0]:

@@ -25,6 +25,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from showme import models
 from showme.camera import OverheadCamera
+from showme.refine import refine
 from showme.skills import Robot, SkillError
 from showme.table import TableMap, in_safe_box
 
@@ -100,11 +101,11 @@ async def ask(prompt: str, images: list[bytes], role: str = models.FAST) -> dict
 UNDERSTAND_PROMPT = """You are watching a person teach a robot arm by demonstration.
 Image 1 is an overhead photo of the table BEFORE. Circle 1 marks where the robot's gripper
 grabbed something; circle 2 marks where it let go. Image 2 is the same table AFTER.
-Work out the task so it can be repeated even if objects are moved around later.
+Work out the task so it can be repeated even if objects are moved around later.{said}
 Answer only JSON:
-{"task": "<one short instruction, like 'Put the purple block in the blue tray'>",
+{{"task": "<one short instruction, like 'Put the purple block in the blue tray'>",
  "object": "<short visual description of the object that was moved>",
- "target": "<short visual description of where it was put (an object or a place)>"}"""
+ "target": "<short visual description of where it was put (an object or a place)>"}}"""
 
 POINT_PROMPT = """Overhead photo of a robot work table. Ignore the robot arm, the printed paper mat
 and its black square markers, lines and text. Find:
@@ -213,13 +214,21 @@ def _mark(jpeg: bytes, points: list[tuple[float, float, str]]) -> bytes:
 # -- the two steps -------------------------------------------------------------------
 async def understand(record: Path, camera_name: str = "sim", fake: bool = False) -> dict:
     before, after = (record / "before.jpg").read_bytes(), (record / "after.jpg").read_bytes()
-    events = last_demo(json.loads((record / "events.json").read_text())["events"])
+    record_data = json.loads((record / "events.json").read_text())
+    events = last_demo(record_data["events"])
+    said = record_data.get("said", "")
     marks = [(*e["pixel_in_before"], str(i + 1)) for i, e in enumerate(events) if "pixel_in_before" in e]
     marked = _mark(before, marks)
     (record / "before_marked.jpg").write_bytes(marked)
-    task = fake_understand(before, events) if fake else await ask(UNDERSTAND_PROMPT, [marked, after], models.DEEP)
+    explained = (f'\nWhile showing, the person explained out loud: "{said}". Their words are the strongest '
+                 "clue to the rule: use them.") if said else ""
+    task = fake_understand(before, events) if fake else await ask(UNDERSTAND_PROMPT.format(said=explained),
+                                                                 [marked, after], models.DEEP)
+    if said:
+        task["said"] = said
     (record / "task.json").write_text(json.dumps(task, indent=2))
-    print(f"Task: {task['task']}\n  pick:  {task['object']}\n  place: {task['target']}")
+    print(f"Task: {task['task']}\n  pick:  {task['object']}\n  place: {task['target']}"
+          + (f"\n  heard: {said}" if said else ""))
     return task
 
 
@@ -238,6 +247,7 @@ async def repeat(record: Path, camera_name: str = "sim", fake: bool = False) -> 
                 print(f"attempt {attempt}: Gemini can't see {'the object' if not points.get('object') else 'the target'}")
                 continue
             ox, oy = tm.point_to_table(points["object"], robot.table["block_height"])
+            ox, oy, _ = refine(rgb, tm, ox, oy, robot.table["block_height"])
             tx, ty = tm.point_to_table(points["target"], 0.0)
             h, w = rgb.shape[:2]
             (record / f"repeat_{attempt}.jpg").write_bytes(_mark(jpeg, [
@@ -269,9 +279,12 @@ async def repeat(record: Path, camera_name: str = "sim", fake: bool = False) -> 
 VIDEO_PROMPT = """This short video shows a person doing a job at a robot work table with their
 own hands, for example sorting parts. Work out the RULE behind what they did, so that a robot
 can apply it to new parts later, even when things are in different places.
+Listen too: if the person explains out loud while they work ("red stickers are rejects"), their
+words are the strongest clue to the rule. Use them, and say what you heard.
 Answer only JSON:
 {"task": "<one short instruction>",
  "rule": "<the rule in one or two sentences: which objects go where, and how to tell them apart>",
+ "heard": "<what the person said that matters, or empty if they said nothing>",
  "object": "<what gets moved>", "target": "<where things go>"}"""
 
 
@@ -303,6 +316,7 @@ def understand_video(video: Path, records: Path) -> Path:
             cv2.imwrite(str(folder / f"frame_{i}.jpg"), cv2.resize(frame, (640, int(640 * frame.shape[0] / frame.shape[1]))))
     clip.release()
     (records / "latest.txt").write_text(folder.name)
-    print(f"Task: {task['task']}\nRule: {task['rule']}\nSaved as records/{folder.name}; now run the agent.")
+    heard = f"\nHeard: {task['heard']}" if task.get("heard") else ""
+    print(f"Task: {task['task']}\nRule: {task['rule']}{heard}\nSaved as records/{folder.name}; now run the agent.")
     return folder
 

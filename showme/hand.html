@@ -12,7 +12,7 @@ button{font-size:16px;padding:8px 16px;margin-right:8px;border-radius:6px;border
 #msg{font-size:16px;margin:10px 0}.small{color:#999;font-size:12px}
 </style></head><body>
 <div><button id="start">Start show</button><button id="stop">Stop show</button>
-  <label class="small"><input type="checkbox" id="voice"> Voice (add-on): robot talks, say "start" / "stop"</label>
+  <label class="small"><input type="checkbox" id="voice"> Voice (add-on): robot talks, say "start" / "stop", and explain as you show</label>
   <span id="pinch" class="small"></span></div>
 <div id="msg">Loading hand tracking (first time takes a few seconds)...</div>
 <div class="row">
@@ -127,9 +127,15 @@ try {
     hearing = new Rec();
     hearing.lang = "en-US"; hearing.continuous = true; hearing.interimResults = false;
     hearing.onresult = (ev) => {
-      const words = ev.results[ev.results.length - 1][0].transcript.toLowerCase();
-      if (/\bstart\b/.test(words)) fetch("/show/start", {method: "POST"});
-      else if (/\b(stop|done|finish)\b/.test(words)) fetch("/show/stop", {method: "POST"});
+      const said = ev.results[ev.results.length - 1][0].transcript.trim();
+      const words = said.toLowerCase();
+      const short = words.split(/\s+/).length <= 3;  // a command is a word or two, not an explanation
+      if (short && /\bstart\b/.test(words)) fetch("/show/start", {method: "POST"});
+      else if (short && /\b(stop|done|finish)\b/.test(words)) fetch("/show/stop", {method: "POST"});
+      else if (said) {  // an explanation, e.g. "red stickers are rejects": Gemini will use it
+        fetch("/said", {method: "POST", body: JSON.stringify({text: said})});
+        document.getElementById("msg").textContent = "Heard: " + said;
+      }
     };
     hearing.onend = () => { if (on) try { hearing.start(); } catch (e) {} };  // keep listening
     try { hearing.start(); } catch (e) {}
