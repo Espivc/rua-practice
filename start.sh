@@ -8,7 +8,9 @@
 #
 # Works on macOS and on Linux/WSL. Logs go to logs/station.log and logs/sim.log.
 cd "$(dirname "$0")"
-case "${1:-panel}" in
+MODE="${1:-panel}"; shift 2>/dev/null
+EXTRA="$*"   # anything after the mode goes to the simulator, e.g. --arm-misplaced 0.008,-0.006
+case "$MODE" in
   panel) SIM=sim.py ;;
   show) SIM=show_sim.py ;;
   sorting) SIM="show_sim.py --scene sorting" ;;
@@ -22,7 +24,7 @@ rm -rf /tmp/rua-station && mkdir -p /tmp/rua-station logs
 background() { if command -v setsid >/dev/null; then setsid nohup "$@"; else nohup "$@"; fi; }
 background uv run rua serve --profile so101-socket --work-directory /tmp/rua-station > logs/station.log 2>&1 &
 sleep 3
-background uv run python $SIM > logs/sim.log 2>&1 &
+background uv run python $SIM $EXTRA > logs/sim.log 2>&1 &
 
 for i in $(seq 1 40); do
   sleep 1

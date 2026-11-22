@@ -87,14 +87,15 @@ class Robot:
         if not result.completed or result.was_limited:
             raise SkillError(f"{what}: {result.outcome.value} {result.detail or ''}".strip())
 
-    async def down_orientation(self, x: float, y: float) -> GraspOrientation:
-        """A jaw twist that reaches (x, y) pointing straight down, at both hover and grasp height."""
-        key = (round(x, 3), round(y, 3))
+    async def down_orientation(self, x: float, y: float, yaw: float | None = None) -> GraspOrientation:
+        """A jaw twist that reaches (x, y) pointing straight down, at both hover and grasp height.
+        `yaw` forces one twist (degrees), for calibrate-arm."""
+        key = (round(x, 3), round(y, 3), yaw)
         if key in self._yaw_cache:
             return self._yaw_cache[key]
         heights = (self.table["hover_height"], self.table["grasp_height"])
-        for yaw in YAWS:
-            o = GraspOrientation(approach="down", jaw_yaw_degrees=yaw)
+        for candidate in ([yaw] if yaw is not None else YAWS):
+            o = GraspOrientation(approach="down", jaw_yaw_degrees=candidate)
             reachable = True
             for z in heights:
                 p = await self.arm.preview_pose([x, y, z], o)
@@ -104,7 +105,8 @@ class Robot:
             if reachable:
                 self._yaw_cache[key] = o
                 return o
-        raise SkillError(f"({x:.3f}, {y:.3f}) can't be reached pointing straight down")
+        raise SkillError(f"({x:.3f}, {y:.3f}) can't be reached pointing straight down"
+                         + (f" with the jaws at {yaw} degrees" if yaw is not None else ""))
 
     def _guard(self, x: float, y: float) -> None:
         if not in_safe_box(x, y, self.table):
@@ -115,19 +117,25 @@ class Robot:
         """Move off the mat so the overhead camera sees everything."""
         await self._check(await self.move.move_to_joints(PARK, max_joint_speed=TRAVEL_SPEED), "park")
 
-    async def grasp_pose(self, x: float, y: float) -> tuple[float, float, GraspOrientation]:
-        """Where the tool must go, and how it is turned, so that the MIDDLE of the jaws is over
-        (x, y) pointing straight down.
+    async def grasp_pose(self, x: float, y: float, offset: float | None = None,
+                         yaw: float | None = None) -> tuple[float, float, GraspOrientation]:
+        """Where the tool must go, and how it is turned, so that a point `offset` from the
+        fixed jaw toward the moving jaw is over (x, y), pointing straight down.
 
         RUA's tool point is the inner face of the fixed jaw, and the moving jaw closes toward
-        it (gripper link +x, which is the tool's -x). Putting the tool point on a part's centre
-        would drive the fixed jaw into the part, so the tool goes grasp_offset to the fixed-jaw
-        side. Which way that is depends on the jaw twist, so it is read from RUA's own preview."""
-        d = self.table["grasp_offset"]
+        it (gripper link +x, which is the tool's -x). To pick, the jaws go around the part with
+        a little room (grasp_offset = half the part + 3 mm); once closed, the moving jaw has
+        pushed the part against the fixed jaw, so a held part's centre is half a part from the
+        fixed jaw, which is what drops use. Which way the jaws face depends on the twist, so it
+        is read from RUA's own preview."""
+        d = self.table["grasp_offset"] if offset is None else offset
         z = self.table["table_z"] + self.table["grasp_height"]
+        # table position -> the arm's own frame: correct for where its base really stands
+        ox, oy = self.table.get("arm_offset", (0.0, 0.0))
+        x, y = x - ox, y - oy
         tx, ty = x, y
         for _ in range(4):
-            o = await self.down_orientation(tx, ty)
+            o = await self.down_orientation(tx, ty, yaw)
             p = await self.arm.preview_pose([tx, ty, z], o)
             dx, dy = jaw_direction(p.outcome.pose.quaternion)
             nx, ny = x - d * dx, y - d * dy
@@ -136,25 +144,33 @@ class Robot:
             tx, ty = nx, ny
         raise SkillError(f"no steady way to put the jaws around ({x:.3f}, {y:.3f})")
 
-    async def hover(self, x: float, y: float, height: float | None = None) -> None:
-        """Hover with the middle of the jaws over (x, y)."""
-        self._guard(x, y)
-        tx, ty, o = await self.grasp_pose(x, y)
-        z = self.table["table_z"] + (height if height is not None else self.table["hover_height"])
-        await self._check(await self.move.move_to_pose([tx, ty, z], o, max_joint_speed=TRAVEL_SPEED),
-                          f"hover over ({x:.3f}, {y:.3f})")
+    async def jaw_axis(self, x: float, y: float, yaw: float | None = None) -> tuple[float, float]:
+        """The direction the jaws close along (fixed jaw -> moving jaw) when working at (x, y)."""
+        tx, ty, o = await self.grasp_pose(x, y, yaw=yaw)
+        p = await self.arm.preview_pose([tx, ty, self.table["table_z"] + self.table["grasp_height"]], o)
+        return jaw_direction(p.outcome.pose.quaternion)
 
-    async def pick_at(self, x: float, y: float) -> None:
-        """Open just enough, hover with the jaws around (x, y), lower, close, lift.
+    async def _tool_to(self, tool: tuple[float, float, GraspOrientation], height: float, speed: float, what: str) -> None:
+        tx, ty, o = tool
+        await self._check(await self.move.move_to_pose([tx, ty, self.table["table_z"] + height], o,
+                                                       max_joint_speed=speed), what)
+
+    async def hover(self, x: float, y: float, height: float | None = None) -> None:
+        """Hover with the middle of the open jaws over (x, y)."""
+        self._guard(x, y)
+        h = self.table["hover_height"] if height is None else height
+        await self._tool_to(await self.grasp_pose(x, y), h, TRAVEL_SPEED, f"hover over ({x:.3f}, {y:.3f})")
+
+    async def pick_at(self, x: float, y: float, yaw: float | None = None) -> None:
+        """Open just enough, hover with the jaws around (x, y), lower, close, lift straight up.
 
         Raises SkillError if the jaws closed on nothing (after reopening and lifting)."""
         self._guard(x, y)
-        tx, ty, o = await self.grasp_pose(x, y)
-        grasp_z = self.table["table_z"] + self.table["grasp_height"]
+        tool = await self.grasp_pose(x, y, yaw=yaw)
+        hover, grasp = self.table["hover_height"], self.table["grasp_height"]
         await self._check(await self.move.set_gripper(self.table["grasp_opening"]), "open gripper")
-        await self.hover(x, y)
-        await self._check(await self.move.move_to_pose([tx, ty, grasp_z], o, max_joint_speed=SLOW_SPEED),
-                          "lower to grasp")
+        await self._tool_to(tool, hover, TRAVEL_SPEED, f"hover over ({x:.3f}, {y:.3f})")
+        await self._tool_to(tool, grasp, SLOW_SPEED, "lower to grasp")
         closed = await self.move.set_gripper(CLOSED)  # stops on contact: "completed" either way
         if not closed.completed:
             raise SkillError(f"close gripper: {closed.outcome.value} {closed.detail or ''}")
@@ -162,15 +178,19 @@ class Robot:
         opening = (await self.arm.state()).gripper_opening
         if opening is not None and opening < self.table["grip_empty_below"]:
             await self._check(await self.move.set_gripper(self.table["grasp_opening"]), "open gripper")
-            await self.hover(x, y)
+            await self._tool_to(tool, hover, TRAVEL_SPEED, "lift")
             raise SkillError(f"missed: nothing in the gripper (it closed to {opening:.2f})")
-        await self.hover(x, y)
+        await self._tool_to(tool, hover, TRAVEL_SPEED, "lift")
 
-    async def drop_at(self, x: float, y: float) -> None:
-        """Carry the held object so its centre is over (x, y), and open."""
-        await self.hover(x, y, self.table["drop_height"])
+    async def drop_at(self, x: float, y: float, yaw: float | None = None) -> None:
+        """Carry the held part so its centre is over (x, y), lower it, open, lift.
+        A held part sits half a part from the fixed jaw (the moving jaw pushed it there)."""
+        self._guard(x, y)
+        tool = await self.grasp_pose(x, y, offset=self.table["block_height"] / 2, yaw=yaw)
+        await self._tool_to(tool, self.table["hover_height"], TRAVEL_SPEED, f"carry over ({x:.3f}, {y:.3f})")
+        await self._tool_to(tool, self.table["drop_height"], SLOW_SPEED, "lower to drop")
         await self._check(await self.move.set_gripper(self.table["grasp_opening"]), "open gripper")
-        await self.hover(x, y)
+        await self._tool_to(tool, self.table["hover_height"], TRAVEL_SPEED, "lift")
 
     async def set_gripper(self, opening: float) -> None:
         await self._check(await self.move.set_gripper(opening), "gripper")

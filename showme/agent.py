@@ -48,6 +48,9 @@ from showme.table import TableMap, load_table
 
 MAX_TURNS = 20
 CELL_TIMEOUT_S = 120
+MAX_MISSES = 3        # misses at one spot before the agent must ask or move on
+MISS_SPOT_M = 0.02    # "the same spot" = within about 2 cm
+STUCK_TURNS = 3       # the same error this many turns in a row = stuck
 
 SYSTEM_PROMPT = """You control a real SO-101 robot arm above a table by writing Python.
 
@@ -77,7 +80,9 @@ Rules:
 - print() what you want to know; printed text comes back to you. Always print what
   pick_at returns. When you are confident, do several steps in one cell (for example: pick,
   check it is holding, place); each model call is slow, so fewer, fuller cells are better.
-- After picking and placing, look again before deciding the job is done.
+- pick_at and place_at check themselves: after a miss or a placement a fresh photo comes back
+  automatically. Use it: if a part did not land where you meant, pick it up again and fix it.
+- After 3 misses at one spot, pick_at refuses there: ask the person or move on.
 - If you are unsure what the job means, where something goes, or something unexpected is
   in the way, use robo.ask_human. Never guess when a wrong move could break something.
 - You may only use robo, math, and basic Python (no imports, no files)."""
@@ -106,6 +111,8 @@ class Robo:
         self.photos_taken = 0
         self.summary: str | None = None
         self.log: list[str] = []
+        self.misses: dict[tuple[int, int], int] = {}
+        self.stats = {"picks": 0, "misses": 0, "places": 0, "questions": 0}
 
     def _run(self, coro):
         return asyncio.run_coroutine_threadsafe(coro, self._loop).result(timeout=CELL_TIMEOUT_S)
@@ -130,21 +137,41 @@ class Robo:
         return round(X, 3), round(Y, 3)
 
     def pick_at(self, X, Y):
+        """Self-checking pick: a miss takes a fresh photo at once, and the third miss at the
+        same spot tells the model to stop trying there (ask the person or move on)."""
+        spot = (round(float(X) / MISS_SPOT_M), round(float(Y) / MISS_SPOT_M))
+        if self.misses.get(spot, 0) >= MAX_MISSES:
+            print(f"pick_at({X:.3f}, {Y:.3f}) refused: already missed {MAX_MISSES} times here. "
+                  "Ask the person with robo.ask_human, or move on to another part.")
+            return False
         try:
             self._run(self._robot.pick_at(float(X), float(Y)))
         except SkillError as error:
-            if str(error).startswith("missed"):
-                self.log.append(f"pick_at({X:.3f}, {Y:.3f}) -> missed")
-                return False
-            raise
+            if not str(error).startswith("missed"):
+                raise
+            self.misses[spot] = self.misses.get(spot, 0) + 1
+            self.stats["misses"] += 1
+            self.log.append(f"pick_at({X:.3f}, {Y:.3f}) -> missed ({self.misses[spot]} at this spot)")
+            self.look()
+            print(f"pick_at({X:.3f}, {Y:.3f}) missed: the gripper closed on nothing "
+                  f"(miss {self.misses[spot]} of {MAX_MISSES} here). A fresh photo is attached: "
+                  "find the part's centre again before retrying.")
+            return False
+        self.stats["picks"] += 1
         self.log.append(f"pick_at({X:.3f}, {Y:.3f}) -> holding")
         return True
 
     def place_at(self, X, Y):
+        """Self-checking place: puts the part down, then takes a photo so the model can see
+        where it really landed."""
         self._run(self._robot.drop_at(float(X), float(Y)))
+        self.stats["places"] += 1
         self.log.append(f"place_at({X:.3f}, {Y:.3f})")
+        self.look()
+        print(f"placed at ({X:.3f}, {Y:.3f}); a fresh photo is attached: check it landed where you meant.")
 
     def ask_human(self, question):
+        self.stats["questions"] += 1
         self.log.append(f"ask_human: {question}")
         answer = str(self._ask_human(str(question)))
         self.log.append(f"  answer: {answer}")
@@ -277,6 +304,28 @@ class AgentPage:
 
 
 # -- brains ---------------------------------------------------------------------------
+REPLY_DEADLINE_S = 150  # the longest one model reply may take, start to finish
+
+
+def _read_reply(request: urllib.request.Request, deadline_s: float) -> str:
+    """Send one chat request and return the reply text, giving up after deadline_s IN TOTAL.
+
+    A plain socket timeout is not enough: while a free model is queued, OpenRouter keeps the
+    connection alive by sending blank padding, so no single read ever times out and a call can
+    hang for hours. Reading in small pieces lets us check the clock between them."""
+    deadline = time.monotonic() + deadline_s
+    with urllib.request.urlopen(request, timeout=30) as response:
+        chunks = []
+        while True:
+            if time.monotonic() > deadline:
+                raise TimeoutError
+            chunk = response.read1(4096)  # returns what has arrived, so the clock is checked often
+            if not chunk:
+                break
+            chunks.append(chunk)
+    return json.loads(b"".join(chunks))["choices"][0]["message"]["content"] or ""
+
+
 class ChatBrain:
     """Any OpenAI-compatible chat endpoint: Gemini, OpenRouter, a local vLLM."""
 
@@ -303,9 +352,14 @@ class ChatBrain:
         request = urllib.request.Request(f"{self.base_url}/chat/completions", data=body, headers=headers)
         for attempt in (1, 2, 3):
             try:
-                with urllib.request.urlopen(request, timeout=180) as response:
-                    reply = json.load(response)["choices"][0]["message"]["content"] or ""
+                reply = _read_reply(request, deadline_s=REPLY_DEADLINE_S)
                 break
+            except TimeoutError:
+                if attempt < 3:
+                    print(f"[brain] no reply within {REPLY_DEADLINE_S} s, asking again", flush=True)
+                    continue
+                raise SystemExit(f"The model gave no reply within {REPLY_DEADLINE_S} s, 3 times. "
+                                 "Free models can queue for a long time: try again later or another model.") from None
             except urllib.error.HTTPError as error:
                 detail = error.read().decode(errors="replace")[:300]
                 if error.code in (429, 500, 502, 503) and attempt < 3:
@@ -404,8 +458,17 @@ def first_message(record: Path, task: dict | None) -> tuple[str, list[bytes]]:
     return text, [before, after]
 
 
+class _NoPage:
+    """Stands in for the agent page when nobody watches (the test bench)."""
+    turns: list = []
+    state = photo = photo_n = finished = None
+
+    def __setattr__(self, name, value):
+        pass
+
+
 async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
-                  max_turns: int = MAX_TURNS, ask_human=None) -> bool:
+                  max_turns: int = MAX_TURNS, ask_human=None, page: bool = True) -> dict:
     task_file = record / "task.json"
     task = json.loads(task_file.read_text()) if task_file.exists() else None
     scene = "blocks"
@@ -419,11 +482,13 @@ async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
     print(f"Agent ({brain.model}) on record {record.name}\nRun saved in {folder}", flush=True)
     transcript: list[dict] = []
     finished = False
-    page = AgentPage()
+    page = AgentPage() if page else _NoPage()
     async with Robot.connect("show me once: agent") as robot:
         camera = OverheadCamera.from_name(camera_name, robot.station)
         robo = Robo(robot, camera, asyncio.get_running_loop(), folder, ask_human or page.ask)
         text, images = first_message(record, task)
+        errors: list[str] = []
+        started = time.monotonic()
         for turn in range(1, max_turns + 1):
             page.state = f"step {turn}: thinking..."
             reply = await asyncio.to_thread(brain.next_cell, text, images)
@@ -449,6 +514,11 @@ async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
                 page.state, page.finished = f"Done: {robo.summary}", True
                 break
             text = f"Output:\n{output}"
+            errors.append(output if "ERROR" in output or "REFUSED" in output else "")
+            if len(errors) >= STUCK_TURNS and errors[-1] and len(set(errors[-STUCK_TURNS:])) == 1:
+                text += ("\nYou have hit the same error " f"{STUCK_TURNS}" " times in a row: you seem stuck. "
+                         "Change approach, ask the person with robo.ask_human, or stop with "
+                         "robo.done('could not finish: <why>').")
             images = []
             if robo.photos_taken > photos_before:
                 text += f"\nNewest photo (photo {robo.photos_taken}) attached."
@@ -458,4 +528,7 @@ async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
             page.state, page.finished = f"Stopped after {max_turns} steps", True
         await robot.park()
     (folder / "actions.txt").write_text("\n".join(robo.log) + "\n")
-    return finished
+    summary = {"finished": finished, "summary": robo.summary, "turns": len(transcript), "model": brain.model,
+               "seconds": round(time.monotonic() - started), **robo.stats}
+    (folder / "summary.json").write_text(json.dumps(summary, indent=2))
+    return summary

@@ -91,8 +91,12 @@ def look_at(position: tuple, target: tuple) -> list[float]:
     return [*right, *np.cross(right, forward)]
 
 
+ARM_MISPLACED = (0.0, 0.0)  # --arm-misplaced: the arm's base stands this far off its printed outline
+
+
 def build_model() -> mujoco.MjModel:
     spec = mujoco.MjSpec.from_file(str(robot_urdf()))
+    spec.body("base_link").pos = [*ARM_MISPLACED, 0.0]  # practise calibrate-arm against a known error
     spec.compiler.discardvisual = False
     spec.compiler.fusestatic = False
     spec.option.gravity = [0, 0, 0]  # servos hold pose; blocks are moved by the grasp logic
@@ -223,6 +227,9 @@ class Plant:
     def in_tray(self, xy: np.ndarray, margin: float = 0.0) -> bool:
         return bool(np.all(np.abs(xy - self.tray_xy()) < TRAY_HALF - margin))
 
+    def _gripper_rot(self) -> np.ndarray:
+        return self.d.xmat[self.gripper_body].reshape(3, 3)
+
     def _jaw_middle(self) -> np.ndarray:
         """The point between the jaws: the tool point (fixed jaw face) moved toward the moving jaw."""
         closing = self.d.xmat[self.gripper_body].reshape(3, 3)[:, 0]  # gripper link +x
@@ -240,7 +247,16 @@ class Plant:
                     best, best_d = name, dist
             if best:
                 self.held = best
-                self.held_offset = self.d.mocap_pos[self.block_mocap[best]] - tip
+                # The moving jaw pushes the part against the fixed jaw: across the jaws, its centre
+                # ends half a part from the fixed jaw face (the tool point). Along the jaws it stays.
+                mid = self.block_mocap[best]
+                closing = self.d.xmat[self.gripper_body].reshape(3, 3)[:, 0]
+                closing = np.array([closing[0], closing[1], 0.0]) / (np.hypot(closing[0], closing[1]) or 1.0)
+                face = self.d.site("tip").xpos
+                across = float(np.dot(self.d.mocap_pos[mid] - face, closing))
+                self.d.mocap_pos[mid] = self.d.mocap_pos[mid] - (across - HALF) * closing
+                # remembered in the gripper's own frame, so the part turns with the wrist
+                self.held_offset = self._gripper_rot().T @ (self.d.mocap_pos[mid] - tip)
                 self.events.append({"t": round(self.d.time, 2), "event": "pick", "block": best,
                                     "at": [round(v, 3) for v in tip[:2]]})
         elif self.held is not None and g > OPEN_ABOVE:
@@ -254,7 +270,7 @@ class Plant:
                                 "at": [round(float(v), 3) for v in xy], "in_tray": in_tray})
             self.held = None
         if self.held is not None:
-            self.d.mocap_pos[self.block_mocap[self.held]] = tip + self.held_offset
+            self.d.mocap_pos[self.block_mocap[self.held]] = tip + self._gripper_rot() @ self.held_offset
         self.last_gripper = g
 
     # -- plant ------------------------------------------------------------
@@ -383,11 +399,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--work-directory", type=Path, default=Path("/tmp/rua-station"))
     parser.add_argument("--port", type=int, default=8800)
+    parser.add_argument("--arm-misplaced", default="0,0", metavar="DX,DY",
+                        help="stand the arm's base DX,DY metres off its printed outline, like a real "
+                             "setup would be; practise calibrate-arm against it (e.g. 0.008,-0.006)")
     parser.add_argument("--scene", choices=sorted(SCENES), default="blocks",
                         help="blocks: the first practice; sorting: the parts-sorting demo job")
     args = parser.parse_args()
-    global BLOCKS, SCENE_NAME, SCENE_MARKS
+    global BLOCKS, SCENE_NAME, SCENE_MARKS, ARM_MISPLACED
     BLOCKS, SCENE_NAME = SCENES[args.scene], args.scene
+    ARM_MISPLACED = tuple(float(v) for v in args.arm_misplaced.split(","))
     SCENE_MARKS = {name: ("red" if mark == RED_MARK else "blue" if mark == BLUE_MARK else None)
                    for name, (_, mark, _) in BLOCKS.items()}
     plant = Plant()
