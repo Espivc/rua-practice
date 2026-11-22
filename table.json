@@ -46,6 +46,11 @@
       ]
     }
   },
+  "arm_offset": [
+    0.0,
+    0.0
+  ],
+  "_arm_offset_note": "Where the arm's base really stands relative to its printed outline (metres, x forward, y left). Measured and saved by show_me_once.py calibrate-arm.",
   "table_z": 0.0,
   "camera_height": 0.62,
   "camera_xy": [

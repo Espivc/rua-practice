@@ -11,6 +11,7 @@ Then, in another terminal tab:
   uv run python show_me_once.py do            Gemini repeats that task from the overhead camera (fixed script)
   uv run python show_me_once.py agent         an AI agent does the job itself by writing Python (see showme/agent.py)
   uv run python show_me_once.py sim-demo      (simulator only) record a demonstration without a hand, then play judge
+  uv run python show_me_once.py calibrate-arm the arm measures where its base really stands and corrects for it
 
 Add --camera table to use a real overhead camera through RUA (start RUA with --camera table=0).
 """
@@ -111,7 +112,7 @@ async def sim_demo(odd: bool) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=["calibrate", "pick-test", "mirror", "understand", "do", "agent", "sim-demo"])
+    parser.add_argument("step", choices=["calibrate", "pick-test", "mirror", "understand", "do", "agent", "sim-demo", "calibrate-arm"])
     parser.add_argument("--camera", default="sim", help="'sim' (default) or a RUA camera name such as 'table'")
     parser.add_argument("--record", help="Show record folder name in records/ (default: the latest)")
     parser.add_argument("--fake-gemini", action="store_true",
@@ -120,6 +121,7 @@ def main() -> None:
                         help="agent step, simulator only: a scripted stand-in instead of an AI model")
     parser.add_argument("--max-turns", type=int, default=20, help="agent step: most code cells the model may write")
     parser.add_argument("--video", type=Path, help="understand step: learn the job from a phone video (Gemini only)")
+    parser.add_argument("--yes", action="store_true", help="calibrate-arm: save the result without asking (simulator)")
     parser.add_argument("--odd", action="store_true", help="sim-demo, sorting scene: the judge adds a part never seen before")
     args = parser.parse_args()
     if args.step == "calibrate":
@@ -129,6 +131,9 @@ def main() -> None:
     elif args.step == "mirror":
         from showme.mirror import run_mirror
         asyncio.run(run_mirror(args.camera))
+    elif args.step == "calibrate-arm":
+        from showme.calibrate_arm import calibrate_arm
+        asyncio.run(calibrate_arm(args.camera, assume_yes=args.yes))
     elif args.step == "sim-demo":
         asyncio.run(sim_demo(args.odd))
     elif args.step == "agent":
