@@ -51,6 +51,18 @@ Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapor
 3. **Find.** For every attempt Gemini points at the object and the target in a fresh overhead photo. The four ArUco markers on the mat give a pixel-to-table homography, with a correction for the object's height.
 4. **Do and check.** RUA picks with the gripper pointing straight down and places it on the target, then parks. Gemini checks the result; up to 3 attempts.
 
+### Where Gemini 4 and the RUA SDK are used
+
+| Step | Gemini 4 | Hebbian's RUA SDK |
+| --- | --- | --- |
+| Learn the job from a hand demonstration or a phone video | Gemini 4 Carbon writes the rule | Streams the hand-mirrored moves to the arm |
+| Find parts in the overhead photo | Gemini 4 Hydrogen points at them | Reads the overhead camera |
+| Do the job | Gemini 4 Hydrogen writes each step as a short Python cell | Every move: reach checks, pose previews, the lease, the gripper |
+| Show the plan before moving | Gemini 4 Hydrogen lists every pick and place | |
+| Check its own work and ask when unsure | Gemini 4 Hydrogen | Grip check after every close |
+
+If an API key can't use Hydrogen or Carbon, the code falls back to Gemini 4 Argon by itself (`showme/models.py`).
+
 ## Quick start
 
 Runs fully in simulation: no arm needed. You need a Mac with Apple silicon, Linux x86-64, or Windows with Ubuntu 24.04 in WSL2 (run the commands in the Ubuntu terminal and open the pages in your Windows browser).
@@ -123,7 +135,7 @@ Keep blocks and the tray inside the work zone: x 0.13 to 0.23 m, y −0.13 to 0.
 | 1080p USB webcam on a clamp or boom arm | About 62 cm above the mat, looking straight down, with the arm at the bottom of the image. |
 | Laptop webcam | For hand tracking in mirror mode. |
 | Printed A3 mat | `mat_A3.pdf`, black and white, at 100% scale. |
-| Foam cubes, 3–4 cm | Light and easy to grip. |
+| Parts, 4 cm cubes | Light and easy to grip. The OK area holds 4 side by side. |
 | Low tray, about 11 cm square | Walls under 3 cm: the arm hovers at most about 6 cm above the table. |
 | Optional: small USB or Bluetooth speaker | For the voice add-on in a noisy hall. |
 
@@ -135,9 +147,11 @@ Keep blocks and the tray inside the work zone: x 0.13 to 0.23 m, y −0.13 to 0.
 
 `mat_A3.pdf` is the real-world twin of the simulator's mat: the simulator textures its table with the very same image. Print it in black and white on A3 at 100% (the bar must measure 10 cm), tape it flat and stand the arm's base on the dashed outline. The work zone and the four markers are then exactly where `table.json` says, so nothing needs measuring. The camera needs only 2 of the 4 markers, so the arm may hide some. Regenerate the mat with `uv run python print_mat.py` if `table.json` changes.
 
+**On the real arm, in this order:** start the station with `./start.sh real 1` (the arm plugged in by USB, camera 1 as the overhead camera), then `calibrate --camera table` (camera sees the 4 markers), `grip-check --camera table` (measures how far the gripper closes empty and on a part, and saves the threshold that spots missed grabs), and `calibrate-arm --camera table` (below). If the camera won't work through the station, start it as `./start.sh real` and use `--camera usb:1` instead.
+
 **Before the first real run, let the arm calibrate itself** (about 3 minutes): `uv run python show_me_once.py calibrate-arm --camera table`. Clear the work zone, put one part on the OK square when asked, and the arm picks and places it a few times while the overhead camera measures how far its base is off the printed outline. It shows the result and saves it to `table.json` (`arm_offset`) only if you confirm. Practise it in the simulator with a deliberately misplaced arm: `./start.sh sorting --arm-misplaced 0.008,-0.006`, then `uv run python show_me_once.py calibrate-arm`.
 
-To use a real overhead camera, start RUA with `--camera table=0`, add `--camera table` to the commands above and run `calibrate` first. If your camera height differs, put it in `table.json` (`camera_height`).
+If your camera height differs from 62 cm, put it in `table.json` (`camera_height`).
 
 <details>
 <summary><b>Project layout</b></summary>
@@ -185,7 +199,7 @@ Every tool checks the arm's reach before it moves. The scripted repeat stays as 
 
 **The demo job: sorting parts.** Show one good part onto a printed OK square and one marked part into a reject tray. The agent states the rule it learned and sorts the rest. When a judge adds a part it has never seen, it asks to be shown.
 
-**Also planned:** check where the real arm sits by touching printed crosshairs, and correct the offset; clear messages and retries when Gemini is busy or out of quota.
+**Next:** per-object sizes, so bottles and soft toys each get the right grip; practising the job in the simulator twin before the real arm moves.
 
 ## Troubleshooting
 

@@ -46,7 +46,7 @@ from showme import models
 from showme.camera import OverheadCamera
 from showme.gemini import _blob, _mark
 from showme.skills import Robot, SkillError
-from showme.table import TableMap, in_safe_box
+from showme.table import TableMap, in_safe_box, ok_slots
 
 MAX_TURNS = 20
 CELL_TIMEOUT_S = 120
@@ -93,6 +93,8 @@ Rules:
 - pick_at and place_at check themselves: after a miss or a placement a fresh photo comes back
   automatically. Use it: if a part did not land where you meant, pick it up again and fix it.
 - After 3 misses at one spot, pick_at refuses there: ask the person or move on.
+- Never put a part on top of another. The OK area holds 4 parts side by side: put each in a
+  free spot (about 4.5 cm apart). In the tray, spread parts out too.
 - If you are unsure what the job means, where something goes, or something unexpected is
   in the way, use robo.ask_human. Never guess when a wrong move could break something.
 - You may only use robo, math, and basic Python (no imports, no files)."""
@@ -291,10 +293,14 @@ class Robo:
 
     # simulator-only helpers for the scripted stand-in brain (never shown to a model)
     def _fake_parts(self):
-        """Parts on the table that are not yet sorted, with their sticker, from the simulator."""
+        """Parts on the table that are not yet sorted, with their sticker, from the simulator;
+        the free OK spots; the tray."""
         s = json.load(urllib.request.urlopen("http://127.0.0.1:8800/state", timeout=5))
+        taken = [b["xy"] for b in s["blocks"].values() if b["on_table"] and b["in_ok"]]
+        free = [spot for spot in ok_slots(self._robot.table)
+                if all(math.dist(spot, xy) >= self._robot.table["block_height"] for xy in taken)]
         return [(name, b["xy"], b["mark"]) for name, b in s["blocks"].items()
-                if b["on_table"] and not b["in_ok"] and not b["in_tray"]], s["ok_zone"]["xy"], s["tray"]["xy"]
+                if b["on_table"] and not b["in_ok"] and not b["in_tray"]], free, s["tray"]["xy"]
 
     def _fake_find(self, colour):
         rgb = np.array(Image.open(io.BytesIO(self.photo)).convert("RGB"))
@@ -537,16 +543,16 @@ class FakeBrain:
         if "ALL_SORTED" in text:
             return "Everything is sorted.\n```python\nrobo.done('all parts sorted')\n```"
         return ("Sort every part; ask about any sticker I have not seen.\n```python\n"
-                "parts, ok, tray = robo._fake_parts()\n"
+                "parts, free_ok, tray = robo._fake_parts()\n"
                 "moves = []\n"
                 "for name, xy, mark in parts:\n"
-                "    if mark is None:\n        where = ok\n"
+                "    if mark is None:\n        where = free_ok.pop(0)\n"
                 "    elif mark == 'red':\n        where = tray\n"
                 "    else:\n"
                 "        answer = robo.ask_human(f'This part has a {mark} sticker I have not seen before: '\n"
                 "                                'should it go on the OK square or in the reject tray?')\n"
                 "        print('person said:', answer)\n"
-                "        where = tray if ('tray' in answer.lower() or 'reject' in answer.lower()) else ok\n"
+                "        where = tray if ('tray' in answer.lower() or 'reject' in answer.lower()) else free_ok.pop(0)\n"
                 "    moves.append((xy, where, name))\n"
                 "print(robo.show_plan(moves))\n"
                 "for xy, where, name in moves:\n"

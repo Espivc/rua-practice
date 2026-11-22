@@ -5,6 +5,8 @@
 #   ./start.sh          pump-panel simulator (sim.py)
 #   ./start.sh show     "Show me once" simulator: three blocks and the tray (show_sim.py)
 #   ./start.sh sorting  "Show me once" simulator: the parts-sorting demo job
+#   ./start.sh real 1   the REAL arm (plugged in by USB) and USB camera 1 as the "table" camera;
+#                       then add --camera table to the commands. Leave out the number for no camera.
 #
 # Works on macOS and on Linux/WSL. Logs go to logs/station.log and logs/sim.log.
 cd "$(dirname "$0")"
@@ -14,7 +16,8 @@ case "$MODE" in
   panel) SIM=sim.py ;;
   show) SIM=show_sim.py ;;
   sorting) SIM="show_sim.py --scene sorting" ;;
-  *) echo "usage: ./start.sh [panel|show|sorting]"; exit 1 ;;
+  real) SIM="" ;;
+  *) echo "usage: ./start.sh [panel|show|sorting|real [camera number]]"; exit 1 ;;
 esac
 
 pkill -f "rua serve"; pkill -f hebbian-robot-use-media; pkill -f "python sim.py"; pkill -f "python show_sim.py"; sleep 1
@@ -22,18 +25,28 @@ rm -rf /tmp/rua-station && mkdir -p /tmp/rua-station logs
 
 # setsid keeps the processes alive after this script exits on Linux; macOS has no setsid.
 background() { if command -v setsid >/dev/null; then setsid nohup "$@"; else nohup "$@"; fi; }
-background uv run rua serve --profile so101-socket --work-directory /tmp/rua-station > logs/station.log 2>&1 &
-sleep 3
-background uv run python $SIM $EXTRA > logs/sim.log 2>&1 &
+if [ "$MODE" = real ]; then
+  CAMERA=""; [ -n "$EXTRA" ] && CAMERA="--camera table=$EXTRA"
+  background uv run rua serve --profile auto $CAMERA --work-directory /tmp/rua-station > logs/station.log 2>&1 &
+else
+  background uv run rua serve --profile so101-socket --work-directory /tmp/rua-station > logs/station.log 2>&1 &
+  sleep 3
+  background uv run python $SIM $EXTRA > logs/sim.log 2>&1 &
+fi
 
 for i in $(seq 1 40); do
   sleep 1
   if curl -s 127.0.0.1:8792/state | grep -q '"mode":"disabled"'; then
-    echo "READY: station + $SIM running. Live view: http://127.0.0.1:8800/live"
+    if [ "$MODE" = real ]; then
+      echo "READY: station running with the real arm${CAMERA:+ and camera table}. Station viewer: http://127.0.0.1:8792"
+    else
+      echo "READY: station + $SIM running. Live view: http://127.0.0.1:8800/live"
+    fi
     exit 0
   fi
 done
 echo "NOT READY after 40 s. Last lines of the logs:"
 tail -5 logs/station.log
-tail -15 logs/sim.log
+[ "$MODE" = real ] || tail -15 logs/sim.log
+[ "$MODE" = real ] && echo "Real arm: is it plugged in and powered? Ask Hebbian staff whether it is registered (rua serve --profile auto)."
 exit 1
