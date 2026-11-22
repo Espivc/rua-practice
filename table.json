@@ -1,0 +1,70 @@
+{
+  "_help": "Positions in metres from the arm's base frame (+x forward, +y to the arm's left). These match the printable A3 mat (mat_A3.pdf, made by print_mat.py) and the simulator. With the printed mat you measure nothing: stand the arm's base on its printed outline. Mount the overhead camera so the arm is at the BOTTOM of the image, then run show_me_once.py calibrate.",
+  "mat": {
+    "paper_mm": [
+      420,
+      297
+    ],
+    "paper_x": [
+      -0.03,
+      0.267
+    ],
+    "base_outline": {
+      "x": [
+        -0.022,
+        0.064
+      ],
+      "y": [
+        -0.057,
+        0.053
+      ]
+    },
+    "pan_axis": [
+      0.0388,
+      0.0
+    ]
+  },
+  "markers": {
+    "dictionary": "DICT_4X4_50",
+    "size": 0.04,
+    "centres": {
+      "0": [
+        0.235,
+        0.17
+      ],
+      "1": [
+        0.235,
+        -0.17
+      ],
+      "2": [
+        0.095,
+        -0.17
+      ],
+      "3": [
+        0.095,
+        0.17
+      ]
+    }
+  },
+  "table_z": 0.0,
+  "camera_height": 0.62,
+  "camera_xy": [
+    0.17,
+    0.0
+  ],
+  "block_height": 0.04,
+  "grasp_height": 0.02,
+  "hover_height": 0.06,
+  "drop_height": 0.06,
+  "safe_box": {
+    "x": [
+      0.13,
+      0.23
+    ],
+    "y": [
+      -0.13,
+      0.13
+    ]
+  },
+  "_reach_note": "Pointing straight down, the SO-101 can only hover up to about 6 cm above the table, and only between x 0.13 and 0.23. Keep the cube and the tray inside safe_box; tray walls under 3 cm."
+}

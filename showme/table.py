@@ -1,0 +1,108 @@
+"""The table: settings from table.json, and turning overhead-camera pixels into table positions.
+
+Four black-and-white ArUco markers are printed on the mat at known table positions.
+OpenCV finds each one by its ID with all 4 corners, so we get 16 known points and fit a
+homography (a 3x3 matrix) that maps any pixel on the table plane to a table position in
+metres. Two visible markers are enough, so the arm can hide one. No colour needed: a
+black-and-white print works, and lighting matters much less than with coloured dots.
+The same code works on the simulator and the real table.
+"""
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+TABLE_FILE = Path(__file__).resolve().parent.parent / "table.json"
+
+
+def load_table(path: Path = TABLE_FILE) -> dict:
+    return json.loads(path.read_text())
+
+
+def marker_corners(table: dict, marker_id: int) -> np.ndarray:
+    """4x2 table positions (m) of a marker's corners in ArUco order: top-left, top-right,
+    bottom-right, bottom-left as printed. Printed 'up' points away from the arm (+x) and
+    the page's right is the arm's right (-y)."""
+    m = table["markers"]
+    cx, cy = m["centres"][str(marker_id)]
+    h = m["size"] / 2
+    return np.array([(cx + h, cy + h), (cx + h, cy - h), (cx - h, cy - h), (cx - h, cy + h)])
+
+
+def aruco_dictionary(table: dict):
+    return cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, table["markers"]["dictionary"]))
+
+
+def find_markers(rgb: np.ndarray, table: dict) -> dict[int, np.ndarray]:
+    """Marker ID -> 4x2 pixel corners, for the mat's markers seen in the image."""
+    params = cv2.aruco.DetectorParameters()
+    params.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
+    detector = cv2.aruco.ArucoDetector(aruco_dictionary(table), params)
+    corners, ids, _ = detector.detectMarkers(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY))
+    wanted = {int(k) for k in table["markers"]["centres"]}
+    found = {} if ids is None else {int(i): c.reshape(4, 2) for i, c in zip(ids.flatten(), corners)}
+    found = {i: c for i, c in found.items() if i in wanted}
+    if len(found) < 2:
+        raise ValueError(f"Can see {len(found)} of the 4 mat markers; need at least 2. "
+                         "Check the whole mat is in the camera view, flat and not in glare.")
+    return found
+
+
+def homography(src, dst) -> np.ndarray:
+    """The 3x3 matrix H with dst ~ H @ src, from 4 or more point pairs."""
+    h, _ = cv2.findHomography(np.asarray(src, np.float64), np.asarray(dst, np.float64), 0)
+    return h / h[2, 2]
+
+
+def _apply(h: np.ndarray, x: float, y: float) -> tuple[float, float]:
+    p = h @ np.array([x, y, 1.0])
+    return float(p[0] / p[2]), float(p[1] / p[2])
+
+
+@dataclass
+class TableMap:
+    """Pixel <-> table position for one camera placement."""
+
+    to_table: np.ndarray
+    to_pixel: np.ndarray
+    camera_xy: tuple[float, float]
+    camera_height: float
+    width: int
+    height: int
+
+    @classmethod
+    def from_image(cls, rgb: np.ndarray, table: dict | None = None) -> "TableMap":
+        table = table or load_table()
+        found = find_markers(rgb, table)
+        pixels = np.vstack(list(found.values()))
+        spots = np.vstack([marker_corners(table, i) for i in found])
+        return cls(to_table=homography(pixels, spots), to_pixel=homography(spots, pixels),
+                   camera_xy=tuple(table["camera_xy"]), camera_height=float(table["camera_height"]),
+                   width=rgb.shape[1], height=rgb.shape[0])
+
+    def pixel_to_table(self, u: float, v: float, object_height: float = 0.0) -> tuple[float, float]:
+        """Table position under pixel (u, v).
+
+        A point seen on top of an object `object_height` tall looks further from the
+        spot below the camera than it is; this pulls it back (parallax correction).
+        """
+        x, y = _apply(self.to_table, u, v)
+        k = 1 - object_height / self.camera_height
+        cx, cy = self.camera_xy
+        return cx + (x - cx) * k, cy + (y - cy) * k
+
+    def table_to_pixel(self, x: float, y: float) -> tuple[float, float]:
+        return _apply(self.to_pixel, x, y)
+
+    def point_to_table(self, point_yx_1000: list[float], object_height: float = 0.0) -> tuple[float, float]:
+        """Gemini's [y, x] point, each 0-1000 across the image, to a table position."""
+        y, x = point_yx_1000
+        return self.pixel_to_table(x / 1000 * self.width, y / 1000 * self.height, object_height)
+
+
+def in_safe_box(x: float, y: float, table: dict | None = None) -> bool:
+    box = (table or load_table())["safe_box"]
+    return box["x"][0] <= x <= box["x"][1] and box["y"][0] <= y <= box["y"][1]

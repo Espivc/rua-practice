@@ -1,0 +1,345 @@
+"""MuJoCo plant for "Show me once": an SO-101 over a mat with foam blocks and a low tray.
+
+Connects to the RUA station's plant socket (so101-socket profile) like sim.py does,
+and serves two cameras plus the scene state on http://127.0.0.1:8800:
+
+  /live               both cameras and the scene state, refreshing
+  /frame/top.jpg      overhead camera (what Gemini and the pixel-to-table code use)
+  /frame/front.jpg    a front view for videos
+  /state              JSON: blocks, tray, tip, gripper, pick/drop events
+  POST /reset         put everything back where it started
+  POST /move          {"name": "purple", "x": 0.2, "y": 0.05}: move a block or the tray
+                      by hand, like a judge would
+
+Grasping is simplified on purpose: when the jaws close around a block it sticks to
+them, and it drops when they open (into the tray if it is over the tray). The arm,
+RUA and the camera pipeline are real; only the contact physics is skipped.
+"""
+
+import argparse
+import io
+import json
+import queue
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from rua_sim.assets import choose_gl_backend, robot_urdf
+
+choose_gl_backend()
+import mujoco  # noqa: E402
+import numpy as np  # noqa: E402
+from PIL import Image  # noqa: E402
+
+from rua_sim.connection import PlantConnection  # noqa: E402
+from rua_sim.contract import SimState  # noqa: E402
+
+MAT_PNG = Path(__file__).resolve().parent / "records" / "sim_mat_texture.png"
+TABLE = json.loads((Path(__file__).parent / "table.json").read_text())
+ARM_JOINTS = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"]
+JOINTS = ARM_JOINTS + ["gripper"]
+START = [0.0, -1.6, 1.3, 1.4, 0.0, 0.0]
+FORCE_LIMIT = 3.0  # N·m per joint, efforts reported as % of this
+
+HALF = TABLE["block_height"] / 2  # blocks are cubes
+BLOCKS = {  # name: colour, starting (x, y)
+    "purple": ((0.55, 0.25, 0.80), (0.15, 0.10)),
+    "red": ((0.85, 0.15, 0.15), (0.21, 0.04)),
+    "green": ((0.20, 0.70, 0.25), (0.22, 0.11)),
+}
+TRAY_START, TRAY_HALF, TRAY_WALL = (0.18, -0.08), 0.055, 0.025  # 11 cm square, walls under 3 cm
+CLOSE_BELOW, OPEN_ABOVE = 0.35, 0.6  # gripper angles (rad) that count as closed / open
+TOP_CAMERA = (*TABLE["camera_xy"], TABLE["camera_height"])
+FRONT_CAMERA = (0.62, -0.30, 0.40)
+
+
+def look_at(position: tuple, target: tuple) -> list[float]:
+    """xyaxes for a camera at `position` looking at `target`, world +z up."""
+    forward = np.subtract(target, position) / np.linalg.norm(np.subtract(target, position))
+    right = np.cross(forward, [0, 0, 1])
+    right /= np.linalg.norm(right)
+    return [*right, *np.cross(right, forward)]
+
+
+def build_model() -> mujoco.MjModel:
+    spec = mujoco.MjSpec.from_file(str(robot_urdf()))
+    spec.compiler.discardvisual = False
+    spec.compiler.fusestatic = False
+    spec.option.gravity = [0, 0, 0]  # servos hold pose; blocks are moved by the grasp logic
+    spec.option.timestep = 0.002
+    spec.visual.global_.offwidth = 960
+    spec.visual.global_.offheight = 720
+    for name in JOINTS:
+        j = spec.joint(name)
+        j.armature = 0.01
+        j.damping = np.array([0.6, 0.0, 0.0])  # passive damping keeps it stable
+        a = spec.add_actuator()
+        a.name = f"act_{name}"
+        a.target = name
+        a.trntype = mujoco.mjtTrn.mjTRN_JOINT
+        a.set_to_position(kp=20.0, kv=0.3)  # soft like a real servo: RUA allows ~0.16 rad lag under 80% effort
+        a.forcerange = [-FORCE_LIMIT, FORCE_LIMIT]
+        a.forcelimited = True
+    for g in spec.geoms:
+        g.contype = 0
+        g.conaffinity = 0
+    spec.visual.headlight.diffuse = [0.15, 0.15, 0.15]
+    spec.visual.headlight.ambient = [0.2, 0.2, 0.2]
+    w = spec.worldbody
+    w.add_light(pos=[0.2, 0, 1.2], dir=[0, 0, -1], diffuse=[0.45, 0.45, 0.45])
+    w.add_light(pos=[0.6, -0.4, 0.7], dir=[-1, 0.6, -0.9], diffuse=[0.2, 0.2, 0.2])
+    box = mujoco.mjtGeom.mjGEOM_BOX
+    cyl = mujoco.mjtGeom.mjGEOM_CYLINDER
+    w.add_geom(type=box, size=[0.45, 0.45, 0.005], pos=[0.2, 0, -0.006],
+               rgba=[0.55, 0.45, 0.35, 1], contype=0, conaffinity=0)  # wooden table
+    mat = TABLE["mat"]
+    (x0, x1), half_y = mat["paper_x"], mat["paper_mm"][0] / 2000
+    # Texture the mat with the exact picture print_mat.py prints, so the simulated mat
+    # and the paper one can't drift apart (markers, work zone and base outline).
+    from print_mat import render_mat
+    MAT_PNG.parent.mkdir(exist_ok=True)
+    render_mat(dpi=150).save(MAT_PNG)
+    spec.add_texture(name="mat", type=mujoco.mjtTexture.mjTEXTURE_2D, file=str(MAT_PNG))
+    tex_mat = spec.add_material(name="mat", specular=0.0, shininess=0.0, texrepeat=[1, 1], texuniform=False)
+    tex_mat.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = "mat"
+    # plane local x = image right = the arm's right (-y); local y = image up = forward (+x)
+    w.add_geom(type=mujoco.mjtGeom.mjGEOM_PLANE, size=[half_y, (x1 - x0) / 2, 0.01],
+               pos=[(x0 + x1) / 2, 0, 0.0], quat=[0.70710678, 0, 0, -0.70710678],
+               material="mat", contype=0, conaffinity=0)  # the printed A3 mat
+    for name, (rgb, (x, y)) in BLOCKS.items():
+        spec.add_material(name=f"foam_{name}", rgba=[*rgb, 1], specular=0.0, shininess=0.0)
+        b = w.add_body(pos=[x, y, HALF], mocap=True)
+        b.name = f"block_{name}"
+        g = b.add_geom(type=box, size=[HALF, HALF, HALF], material=f"foam_{name}", contype=0, conaffinity=0)
+        g.name = f"block_{name}"
+    tray = w.add_body(pos=[*TRAY_START, 0], mocap=True)
+    tray.name = "tray"
+    blue = [0.15, 0.35, 0.85, 1]
+    tray.add_geom(type=box, size=[TRAY_HALF, TRAY_HALF, 0.0015], pos=[0, 0, 0.0015],
+                  rgba=blue, contype=0, conaffinity=0)
+    for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        tray.add_geom(type=box, pos=[sx * TRAY_HALF, sy * TRAY_HALF, TRAY_WALL / 2],
+                      size=[0.002 if sx else TRAY_HALF, 0.002 if sy else TRAY_HALF, TRAY_WALL / 2],
+                      rgba=blue, contype=0, conaffinity=0)
+    tip = spec.body("gripper_frame_link")
+    site = tip.add_site(size=[0.003, 0, 0], rgba=[1, 1, 0, 0])
+    site.name = "tip"
+    top = w.add_camera(pos=list(TOP_CAMERA), fovy=45)
+    top.name = "top"
+    top.alt.type = mujoco.mjtOrientation.mjORIENTATION_XYAXES
+    top.alt.xyaxes = [0, -1, 0, 1, 0, 0]  # image up = arm forward (+x), image right = arm's right
+    front = w.add_camera(pos=list(FRONT_CAMERA), fovy=45)
+    front.name = "front"
+    front.alt.type = mujoco.mjtOrientation.mjORIENTATION_XYAXES
+    front.alt.xyaxes = look_at(FRONT_CAMERA, (0.16, 0.0, 0.04))
+    return spec.compile()
+
+
+class Plant:
+    def __init__(self) -> None:
+        self.m = build_model()
+        self.d = mujoco.MjData(self.m)
+        self.qadr = [self.m.joint(n).qposadr[0] for n in JOINTS]
+        self.vadr = [self.m.joint(n).dofadr[0] for n in JOINTS]
+        self.block_mocap = {n: self.m.body(f"block_{n}").mocapid[0] for n in BLOCKS}
+        self.tray_mocap = self.m.body("tray").mocapid[0]
+        self.lock = threading.Lock()
+        self.held: str | None = None
+        self.held_offset = np.zeros(3)
+        self.last_gripper = 0.0
+        self.events: list[dict] = []
+        for a, q in zip(self.qadr, START, strict=True):
+            self.d.qpos[a] = q
+        self.d.ctrl[:] = START
+        self.reset()
+        self.render_q: queue.Queue = queue.Queue()
+        threading.Thread(target=self.render_worker, daemon=True).start()
+
+    # -- scene ------------------------------------------------------------
+    def reset(self) -> None:
+        for name, (_, (x, y)) in BLOCKS.items():
+            self.d.mocap_pos[self.block_mocap[name]] = [x, y, HALF]
+        self.d.mocap_pos[self.tray_mocap] = [*TRAY_START, 0]
+        self.held = None
+        self.events.clear()
+        mujoco.mj_forward(self.m, self.d)
+
+    def move(self, name: str, x: float, y: float) -> None:
+        if name == "tray":
+            self.d.mocap_pos[self.tray_mocap] = [x, y, 0]
+        elif name in BLOCKS:
+            if self.held == name:
+                self.held = None
+            self.d.mocap_pos[self.block_mocap[name]] = [x, y, HALF]
+        else:
+            raise KeyError(name)
+        mujoco.mj_forward(self.m, self.d)
+
+    def tray_xy(self) -> np.ndarray:
+        return self.d.mocap_pos[self.tray_mocap][:2].copy()
+
+    def in_tray(self, xy: np.ndarray, margin: float = 0.0) -> bool:
+        return bool(np.all(np.abs(xy - self.tray_xy()) < TRAY_HALF - margin))
+
+    def _grasp_logic(self) -> None:
+        tip = self.d.site("tip").xpos.copy()
+        g = float(self.d.qpos[self.qadr[5]])
+        if self.held is None and g < CLOSE_BELOW <= self.last_gripper:
+            best, best_d = None, 0.03
+            for name, mid in self.block_mocap.items():
+                p = self.d.mocap_pos[mid]
+                dist = float(np.hypot(*(tip[:2] - p[:2])))
+                if dist < best_d and p[2] - HALF - 0.005 < tip[2] < p[2] + HALF + 0.005:
+                    best, best_d = name, dist
+            if best:
+                self.held = best
+                self.held_offset = self.d.mocap_pos[self.block_mocap[best]] - tip
+                self.events.append({"t": round(self.d.time, 2), "event": "pick", "block": best,
+                                    "at": [round(v, 3) for v in tip[:2]]})
+        elif self.held is not None and g > OPEN_ABOVE:
+            mid = self.block_mocap[self.held]
+            xy = self.d.mocap_pos[mid][:2].copy()
+            in_tray = self.in_tray(xy, margin=0.006)
+            below = sum(1 for n, other in self.block_mocap.items() if n != self.held
+                        and np.hypot(*(self.d.mocap_pos[other][:2] - xy)) < 2 * HALF)
+            self.d.mocap_pos[mid] = [*xy, (0.003 if in_tray else 0) + HALF + 2 * HALF * below]
+            self.events.append({"t": round(self.d.time, 2), "event": "drop", "block": self.held,
+                                "at": [round(float(v), 3) for v in xy], "in_tray": in_tray})
+            self.held = None
+        if self.held is not None:
+            self.d.mocap_pos[self.block_mocap[self.held]] = tip + self.held_offset
+        self.last_gripper = g
+
+    # -- plant ------------------------------------------------------------
+    def state(self) -> SimState:
+        q = [float(self.d.qpos[a]) for a in self.qadr]
+        v = [float(self.d.qvel[a]) for a in self.vadr]
+        f = [float(100 * self.d.actuator_force[i] / FORCE_LIMIT) for i in range(5)]
+        return SimState(positions=q[:5], velocities=v[:5], efforts=f, gripper_angle=q[5])
+
+    def step(self, targets: list[float], gripper: float | None, seconds: float, powered: bool) -> None:
+        with self.lock:
+            if powered:
+                self.d.ctrl[:5] = targets
+                if gripper is not None:
+                    self.d.ctrl[5] = gripper
+            else:
+                self.d.ctrl[:] = [self.d.qpos[a] for a in self.qadr]
+            for _ in range(max(1, round(seconds / self.m.opt.timestep))):
+                mujoco.mj_step(self.m, self.d)
+            self._grasp_logic()
+
+    def scene(self) -> dict:
+        with self.lock:
+            blocks = {}
+            for name, mid in self.block_mocap.items():
+                p = self.d.mocap_pos[mid]
+                blocks[name] = {"xy": [round(float(p[0]), 3), round(float(p[1]), 3)],
+                                "z": round(float(p[2]), 3), "held": self.held == name,
+                                "in_tray": self.in_tray(p[:2]) and self.held != name}
+            return {"blocks": blocks,
+                    "tray": {"xy": [round(float(v), 3) for v in self.tray_xy()], "half_size": TRAY_HALF},
+                    "tip": [round(float(v), 3) for v in self.d.site("tip").xpos],
+                    "gripper": round(float(self.d.qpos[self.qadr[5]]), 3),
+                    "events": list(self.events)}
+
+    # -- rendering --------------------------------------------------------
+    def render_worker(self) -> None:
+        """All OpenGL work on one thread: the GL context belongs to the thread that made it."""
+        renderer = mujoco.Renderer(self.m, 480, 640)
+        while True:
+            camera, reply = self.render_q.get()
+            with self.lock:
+                renderer.update_scene(self.d, camera=camera)
+            reply.put(renderer.render().copy())
+
+    def jpeg(self, camera: str) -> bytes:
+        reply: queue.Queue = queue.Queue()
+        self.render_q.put((camera, reply))
+        buf = io.BytesIO()
+        Image.fromarray(reply.get(timeout=10)).save(buf, "JPEG", quality=85)
+        return buf.getvalue()
+
+
+LIVE_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Show me once: sim</title>
+<style>body{margin:12px;background:#111;color:#ddd;font:14px -apple-system,system-ui,sans-serif}
+.row{display:flex;gap:10px;flex-wrap:wrap}img{width:640px;max-width:48vw;border-radius:6px}
+pre{background:#1b1b1b;padding:8px;border-radius:6px;font-size:12px}</style></head><body>
+<div class="row"><img id="top"><img id="front"></div><pre id="s">waiting for simulator...</pre>
+<script>
+async function show(id){const r=await fetch('/frame/'+id+'.jpg?'+Date.now());const u=URL.createObjectURL(await r.blob());
+const el=document.getElementById(id);const old=el.src;el.src=u;if(old.startsWith('blob:'))URL.revokeObjectURL(old);}
+async function loop(){while(true){try{await show('top');await show('front');
+const s=await (await fetch('/state')).json();delete s.events;document.getElementById('s').textContent=JSON.stringify(s,null,1);}
+catch(e){await new Promise(r=>setTimeout(r,1000));}}}
+loop();
+</script></body></html>"""
+
+
+def serve_http(plant: Plant, port: int) -> None:
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args) -> None:
+            pass
+
+        def _send(self, body: bytes, ctype: str, status: int = 200) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self) -> None:
+            path = self.path.split("?")[0]
+            if path in ("/", "/live"):
+                self._send(LIVE_PAGE.encode(), "text/html; charset=utf-8")
+            elif path in ("/frame/top.jpg", "/frame/front.jpg", "/frame.jpg"):
+                camera = "front" if "front" in path else "top"
+                self._send(plant.jpeg(camera), "image/jpeg")
+            elif path == "/state":
+                self._send(json.dumps(plant.scene()).encode(), "application/json")
+            else:
+                self._send(b"not found", "text/plain", 404)
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length) or b"{}") if length else {}
+            path = self.path.split("?")[0]
+            try:
+                with plant.lock:
+                    if path == "/reset":
+                        plant.reset()
+                    elif path == "/move":
+                        plant.move(body["name"], float(body["x"]), float(body["y"]))
+                    else:
+                        self._send(b"not found", "text/plain", 404)
+                        return
+            except (KeyError, ValueError) as error:
+                self._send(json.dumps({"error": str(error)}).encode(), "application/json", 400)
+                return
+            self._send(json.dumps(plant.scene()).encode(), "application/json")
+
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server.daemon_threads = True
+    server.serve_forever()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--work-directory", type=Path, default=Path("/tmp/rua-station"))
+    parser.add_argument("--port", type=int, default=8800)
+    args = parser.parse_args()
+    plant = Plant()
+    threading.Thread(target=serve_http, args=(plant, args.port), daemon=True).start()
+    print(f"live view: http://127.0.0.1:{args.port}/live", flush=True)
+    with PlantConnection.connect(args.work_directory, "follower") as conn:
+        conn.send_hello(JOINTS, plant.state())
+        print("plant connected", flush=True)
+        while True:
+            step = conn.read_step()
+            plant.step(step.positions, step.gripper_angle, step.seconds, step.powered)
+            conn.send_state(plant.state())
+
+
+if __name__ == "__main__":
+    main()

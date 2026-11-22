@@ -7,9 +7,10 @@ serves camera snapshots + panel state over HTTP on :8800 for the agent and for v
 
 import argparse
 import io
-import os
 
-os.environ.setdefault("MUJOCO_GL", "egl")  # headless rendering; set MUJOCO_GL=osmesa if EGL fails
+from rua_sim.assets import choose_gl_backend, robot_urdf
+
+choose_gl_backend()  # Apple's OpenGL on a Mac, EGL on Linux/WSL
 import json
 import queue
 import threading
@@ -24,7 +25,6 @@ from PIL import Image, ImageDraw, ImageFont
 from rua_sim.connection import PlantConnection
 from rua_sim.contract import SimState
 
-ROBOT = Path(__file__).parent / ".venv/share/hebbian-robot-use/robots/so101/robot.urdf"
 ARM_JOINTS = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"]
 JOINTS = ARM_JOINTS + ["gripper"]
 START = [0.0, -1.6, 1.3, 1.4, 0.0, 0.0]
@@ -119,7 +119,7 @@ class PumpPanel:
 
 
 def build_model() -> mujoco.MjModel:
-    spec = mujoco.MjSpec.from_file(str(ROBOT))
+    spec = mujoco.MjSpec.from_file(str(robot_urdf()))
     spec.compiler.discardvisual = False
     spec.compiler.fusestatic = False
     spec.option.gravity = [0, 0, 0]  # servos hold pose; gravity load is not what we test

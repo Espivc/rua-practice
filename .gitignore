@@ -15,3 +15,9 @@ logs/
 .env
 *.jpg
 *.zip
+
+# Show me once records (photos and logs from each run)
+records/
+
+# README pictures are part of the repo
+!media/**/*.jpg
