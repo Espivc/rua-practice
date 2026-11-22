@@ -1,16 +1,31 @@
 #!/bin/bash
-# Start the RUA station and the MuJoCo panel simulator together, in the right order,
+# Start the RUA station and a MuJoCo simulator together, in the right order,
 # and only report READY once the station is actually getting feedback from the arm.
+#
+#   ./start.sh          pump-panel simulator (sim.py)
+#   ./start.sh show     "Show me once" simulator: blocks, bowl, overhead camera (show_sim.py)
+#
+# Works on macOS and on Linux/WSL. Logs go to logs/station.log and logs/sim.log.
 cd "$(dirname "$0")"
-pkill -f "rua serve"; pkill -f hebbian-robot-use-media; pkill -f "python sim.py"; sleep 1
+case "${1:-panel}" in
+  panel) SIM=sim.py ;;
+  show) SIM=show_sim.py ;;
+  *) echo "usage: ./start.sh [panel|show]"; exit 1 ;;
+esac
+
+pkill -f "rua serve"; pkill -f hebbian-robot-use-media; pkill -f "python sim.py"; pkill -f "python show_sim.py"; sleep 1
 rm -rf /tmp/rua-station && mkdir -p /tmp/rua-station logs
-setsid nohup uv run rua serve --profile so101-socket --work-directory /tmp/rua-station > logs/station.log 2>&1 &
+
+# setsid keeps the processes alive after this script exits on Linux; macOS has no setsid.
+background() { if command -v setsid >/dev/null; then setsid nohup "$@"; else nohup "$@"; fi; }
+background uv run rua serve --profile so101-socket --work-directory /tmp/rua-station > logs/station.log 2>&1 &
 sleep 3
-setsid nohup uv run python sim.py > logs/sim.log 2>&1 &
+background uv run python "$SIM" > logs/sim.log 2>&1 &
+
 for i in $(seq 1 40); do
   sleep 1
   if curl -s 127.0.0.1:8792/state | grep -q '"mode":"disabled"'; then
-    echo "READY: station + simulator running. Live view: http://127.0.0.1:8800/live"
+    echo "READY: station + $SIM running. Live view: http://127.0.0.1:8800/live"
     exit 0
   fi
 done

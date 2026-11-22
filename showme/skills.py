@@ -1,0 +1,112 @@
+"""Robot skills on top of the RUA SDK: park, hover, pick_at, drop_at.
+
+Everything goes through Hebbian's StationClient: the station plans every move, checks
+joint limits and self-collision, and stops on faults. Positions are table positions
+in metres from table.json's frame; heights come from table.json too.
+
+    async with Robot.connect("pick test") as robot:
+        await robot.pick_at(0.21, 0.04)
+        await robot.drop_at(0.18, -0.08)
+        await robot.park()
+"""
+
+from contextlib import asynccontextmanager
+
+from hebbian_rua import StationClient
+from hebbian_rua.client.contract.station_api import ArmMode, GraspOrientation, PreviewRefused
+
+from showme.table import in_safe_box, load_table
+
+ARM = "follower"
+STATION = "http://127.0.0.1:8792"
+PARK = [1.7, -1.6, 1.3, 1.4, 0.0]  # turned to the side, off the mat and out of the overhead view
+YAWS = [90, -90, 0, 180, 45, -45, 135, -135]  # jaw twists to try, in degrees
+TRAVEL_SPEED, SLOW_SPEED = 1.5, 0.8  # rad/s
+OPEN, CLOSED = 1.0, 0.0
+
+
+class SkillError(RuntimeError):
+    """A move did not get where it should; the message says which and why."""
+
+
+class Robot:
+    def __init__(self, station: StationClient, lease) -> None:
+        self.station = station
+        self.arm = station.arm(ARM)  # reads, previews, enable
+        self.move = lease.arm(ARM)  # motion needs the lease
+        self.table = load_table()
+        self._yaw_cache: dict[tuple[float, float], GraspOrientation] = {}
+
+    @classmethod
+    @asynccontextmanager
+    async def connect(cls, task: str = "show me once", server: str = STATION):
+        async with StationClient(server) as station:
+            arm = station.arm(ARM)
+            async with station.holding_lease(task) as lease:
+                if (await arm.state()).mode != ArmMode.holding:
+                    enabled = await arm.enable()
+                    if not enabled.completed:
+                        raise SkillError(f"Could not enable the arm: {enabled.outcome.value} {enabled.detail}")
+                yield cls(station, lease)
+
+    async def _check(self, result, what: str) -> None:
+        if not result.completed or result.was_limited:
+            raise SkillError(f"{what}: {result.outcome.value} {result.detail or ''}".strip())
+
+    async def down_orientation(self, x: float, y: float) -> GraspOrientation:
+        """A jaw twist that reaches (x, y) pointing straight down, at both hover and grasp height."""
+        key = (round(x, 3), round(y, 3))
+        if key in self._yaw_cache:
+            return self._yaw_cache[key]
+        heights = (self.table["hover_height"], self.table["grasp_height"])
+        for yaw in YAWS:
+            o = GraspOrientation(approach="down", jaw_yaw_degrees=yaw)
+            reachable = True
+            for z in heights:
+                p = await self.arm.preview_pose([x, y, z], o)
+                if isinstance(p, PreviewRefused) or not getattr(p.outcome, "within_tolerance", False):
+                    reachable = False
+                    break
+            if reachable:
+                self._yaw_cache[key] = o
+                return o
+        raise SkillError(f"({x:.3f}, {y:.3f}) can't be reached pointing straight down")
+
+    def _guard(self, x: float, y: float) -> None:
+        if not in_safe_box(x, y, self.table):
+            box = self.table["safe_box"]
+            raise SkillError(f"({x:.3f}, {y:.3f}) is outside the safe box x {box['x']} y {box['y']}")
+
+    async def park(self) -> None:
+        """Move off the mat so the overhead camera sees everything."""
+        await self._check(await self.move.move_to_joints(PARK, max_joint_speed=TRAVEL_SPEED), "park")
+
+    async def hover(self, x: float, y: float, height: float | None = None) -> None:
+        self._guard(x, y)
+        o = await self.down_orientation(x, y)
+        z = self.table["table_z"] + (height if height is not None else self.table["hover_height"])
+        await self._check(await self.move.move_to_pose([x, y, z], o, max_joint_speed=TRAVEL_SPEED),
+                          f"hover over ({x:.3f}, {y:.3f})")
+
+    async def pick_at(self, x: float, y: float) -> None:
+        """Open, hover above (x, y), lower to grasp height, close, lift."""
+        self._guard(x, y)
+        o = await self.down_orientation(x, y)
+        tz = self.table["table_z"]
+        await self._check(await self.move.set_gripper(OPEN), "open gripper")
+        await self.hover(x, y)
+        await self._check(await self.move.move_to_pose([x, y, tz + self.table["grasp_height"]], o,
+                                                       max_joint_speed=SLOW_SPEED), "lower to grasp")
+        closed = await self.move.set_gripper(CLOSED)  # stops on contact: "completed" either way
+        if not closed.completed:
+            raise SkillError(f"close gripper: {closed.outcome.value} {closed.detail or ''}")
+        await self.hover(x, y)
+
+    async def drop_at(self, x: float, y: float) -> None:
+        """Carry the held object over (x, y) and open."""
+        await self.hover(x, y, self.table["drop_height"])
+        await self._check(await self.move.set_gripper(OPEN), "open gripper")
+        await self.hover(x, y)
+
+    async def set_gripper(self, opening: float) -> None:
+        await self._check(await self.move.set_gripper(opening), "gripper")

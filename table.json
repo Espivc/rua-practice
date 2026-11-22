@@ -1,0 +1,14 @@
+{
+  "_help": "Where things are on the table, in metres from the arm's base (+x forward, +y to the arm's left). The defaults match the simulator. For the real table: measure the 4 dot stickers and list them in the order they appear in the overhead camera image (top-left, top-right, bottom-right, bottom-left); measure the camera's height above the table and the spot straight below it.",
+  "markers_image_order": [[0.33, 0.16], [0.33, -0.16], [0.11, -0.16], [0.11, 0.16]],
+  "marker_colour": "magenta",
+  "table_z": 0.0,
+  "camera_height": 0.62,
+  "camera_xy": [0.22, 0.0],
+  "block_height": 0.04,
+  "grasp_height": 0.02,
+  "hover_height": 0.06,
+  "drop_height": 0.06,
+  "safe_box": {"x": [0.13, 0.23], "y": [-0.13, 0.13]},
+  "_reach_note": "Pointing straight down, the SO-101 can only hover up to about 6 cm above the table, and only between x 0.13 and 0.23. Keep the blocks and the bowl inside safe_box."
+}
