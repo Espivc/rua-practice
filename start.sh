@@ -3,14 +3,16 @@
 # and only report READY once the station is actually getting feedback from the arm.
 #
 #   ./start.sh          pump-panel simulator (sim.py)
-#   ./start.sh show     "Show me once" simulator: blocks, bowl, overhead camera (show_sim.py)
+#   ./start.sh show     "Show me once" simulator: three blocks and the tray (show_sim.py)
+#   ./start.sh sorting  "Show me once" simulator: the parts-sorting demo job
 #
 # Works on macOS and on Linux/WSL. Logs go to logs/station.log and logs/sim.log.
 cd "$(dirname "$0")"
 case "${1:-panel}" in
   panel) SIM=sim.py ;;
   show) SIM=show_sim.py ;;
-  *) echo "usage: ./start.sh [panel|show]"; exit 1 ;;
+  sorting) SIM="show_sim.py --scene sorting" ;;
+  *) echo "usage: ./start.sh [panel|show|sorting]"; exit 1 ;;
 esac
 
 pkill -f "rua serve"; pkill -f hebbian-robot-use-media; pkill -f "python sim.py"; pkill -f "python show_sim.py"; sleep 1
@@ -20,7 +22,7 @@ rm -rf /tmp/rua-station && mkdir -p /tmp/rua-station logs
 background() { if command -v setsid >/dev/null; then setsid nohup "$@"; else nohup "$@"; fi; }
 background uv run rua serve --profile so101-socket --work-directory /tmp/rua-station > logs/station.log 2>&1 &
 sleep 3
-background uv run python "$SIM" > logs/sim.log 2>&1 &
+background uv run python $SIM > logs/sim.log 2>&1 &
 
 for i in $(seq 1 40); do
   sleep 1

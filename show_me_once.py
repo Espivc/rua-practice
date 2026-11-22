@@ -9,6 +9,7 @@ Then, in another terminal tab:
   uv run python show_me_once.py understand    Gemini reads the latest Show record and names the task
   uv run python show_me_once.py do            Gemini repeats that task from the overhead camera (fixed script)
   uv run python show_me_once.py agent         an AI agent does the job itself by writing Python (see showme/agent.py)
+  uv run python show_me_once.py sim-demo      (simulator only) record a demonstration without a hand, then play judge
 
 Add --camera table to use a real overhead camera through RUA (start RUA with --camera table=0).
 """
@@ -17,6 +18,7 @@ import argparse
 import asyncio
 import json
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -64,9 +66,51 @@ async def pick_test() -> None:
         await robot.park()
 
 
+async def sim_demo(odd: bool) -> None:
+    """Simulator only: record a demonstration without a hand by moving parts through the
+    simulator, then play judge by changing the scene. Gives the agent something to do."""
+    def call(path, body=None):
+        request = urllib.request.Request(f"http://127.0.0.1:8800{path}", method="POST" if body is not None else "GET",
+                                         data=json.dumps(body).encode() if body is not None else None)
+        return json.load(urllib.request.urlopen(request, timeout=10))
+
+    async with Robot.connect("sim demo") as robot:
+        call("/reset", {})
+        await robot.park()
+        camera = OverheadCamera.from_name("sim")
+        before = await camera.jpeg()
+        tm = TableMap.from_image(await camera.rgb(), robot.table)
+        s = call("/state")
+        if s.get("scene") == "sorting":
+            ok, tray = s["ok_zone"]["xy"], s["tray"]["xy"]
+            moves = [("good1", ok), ("reject1", tray)]
+            judge = [("reject2", (0.145, 0.012)), ("odd" if odd else "good2", (0.2, 0.012))]
+        else:
+            moves = [("purple", s["tray"]["xy"])]
+            judge = [("purple", (0.15, 0.06)), ("tray", (0.17, -0.06))]
+        events = []
+        for name, (x, y) in moves:
+            events.append({"type": "pick", "xy": s["blocks"][name]["xy"]})
+            call("/move", {"name": name, "x": x, "y": y})
+            events.append({"type": "drop", "xy": [x, y]})
+        after = await camera.jpeg()
+    for event in events:
+        event["pixel_in_before"] = [round(v) for v in tm.table_to_pixel(*event["xy"])]
+    folder = RECORDS / f"simdemo-{datetime.now().strftime('%H%M%S')}"
+    folder.mkdir(parents=True)
+    (folder / "before.jpg").write_bytes(before)
+    (folder / "after.jpg").write_bytes(after)
+    (folder / "events.json").write_text(json.dumps({"events": events}, indent=2))
+    (RECORDS / "latest.txt").write_text(folder.name)
+    for name, (x, y) in judge:
+        call("/move", {"name": name, "x": x, "y": y})
+    print(f"Show record saved in records/{folder.name} ({len(moves)} grab-and-drop).")
+    print("Judge changed the scene: " + ", ".join(f"{n} to ({x}, {y})" for n, (x, y) in judge))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=["calibrate", "pick-test", "mirror", "understand", "do", "agent"])
+    parser.add_argument("step", choices=["calibrate", "pick-test", "mirror", "understand", "do", "agent", "sim-demo"])
     parser.add_argument("--camera", default="sim", help="'sim' (default) or a RUA camera name such as 'table'")
     parser.add_argument("--record", help="Show record folder name in records/ (default: the latest)")
     parser.add_argument("--fake-gemini", action="store_true",
@@ -74,6 +118,7 @@ def main() -> None:
     parser.add_argument("--fake-brain", action="store_true",
                         help="agent step, simulator only: a scripted stand-in instead of an AI model")
     parser.add_argument("--max-turns", type=int, default=20, help="agent step: most code cells the model may write")
+    parser.add_argument("--odd", action="store_true", help="sim-demo, sorting scene: the judge adds a part never seen before")
     args = parser.parse_args()
     if args.step == "calibrate":
         asyncio.run(calibrate(args.camera))
@@ -82,6 +127,8 @@ def main() -> None:
     elif args.step == "mirror":
         from showme.mirror import run_mirror
         asyncio.run(run_mirror(args.camera))
+    elif args.step == "sim-demo":
+        asyncio.run(sim_demo(args.odd))
     elif args.step == "agent":
         from showme.agent import run_job
         record = args.record or (RECORDS / "latest.txt").read_text().strip()

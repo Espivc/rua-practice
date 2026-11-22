@@ -268,25 +268,38 @@ class FakeBrain:
 
 
 # -- the job ---------------------------------------------------------------------------
-def first_message(record: Path, task: dict) -> tuple[str, list[bytes]]:
-    events = last_demo(json.loads((record / "events.json").read_text())["events"])
-    marks = [(*e["pixel_in_before"], str(i + 1)) for i, e in enumerate(events) if "pixel_in_before" in e]
+def first_message(record: Path, task: dict | None) -> tuple[str, list[bytes]]:
+    """The demonstration as the model sees it: every grab-and-drop the person made (misses
+    are never recorded), marked G1/D1, G2/D2... on the before photo, plus the after photo."""
+    events = json.loads((record / "events.json").read_text())["events"]
+    marks, pair = [], 0
+    for e in events:
+        if "pixel_in_before" not in e:
+            continue
+        pair += e["type"] == "pick"
+        marks.append((*e["pixel_in_before"], f"{'G' if e['type'] == 'pick' else 'D'}{pair}"))
     before = _mark((record / "before.jpg").read_bytes(), marks)
     after = (record / "after.jpg").read_bytes()
-    text = (f"A person just showed the job by hand. Image 1: the table BEFORE, with 1 where they grabbed "
-            f"and 2 where they put it down. Image 2: the table AFTER.\n"
-            f"Our reading of it: {task['task']} (pick: {task['object']}; place: {task['target']}).\n"
-            f"The scene may have changed since. Do the job now, starting with robo.look().")
+    text = (f"A person just showed the job by hand, {pair} grab-and-drop move(s). Image 1: the table BEFORE; "
+            f"G1 is where they grabbed first and D1 where they put it down, G2/D2 the second move, and so on. "
+            f"Image 2: the table AFTER.\n")
+    if task:
+        text += f"An earlier reading of the demonstration: {task['task']}.\n"
+    text += ("Work out the rule behind what they did, say it in one sentence, then apply it to the table "
+             "as it is now (it has changed since). Start with robo.look().")
     return text, [before, after]
 
 
 async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
                   max_turns: int = MAX_TURNS, ask_human=None) -> bool:
-    task = json.loads((record / "task.json").read_text())
+    task_file = record / "task.json"
+    task = json.loads(task_file.read_text()) if task_file.exists() else None
+    if fake and task is None:
+        raise SystemExit("--fake-brain needs a task.json: run 'understand --fake-gemini' first.")
     brain = FakeBrain(task) if fake else ChatBrain()
     folder = record / f"agent_{datetime.now().strftime('%H%M%S')}"
     folder.mkdir(parents=True)
-    print(f"Agent ({brain.model}) on: {task['task']}\nRun saved in {folder}", flush=True)
+    print(f"Agent ({brain.model}) on record {record.name}\nRun saved in {folder}", flush=True)
     transcript: list[dict] = []
     finished = False
     async with Robot.connect("show me once: agent") as robot:
