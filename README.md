@@ -81,7 +81,11 @@ Then, in a second terminal:
 | 4. Understand | `uv run python show_me_once.py understand` | `Task: Put the purple block in the blue tray` |
 | 5. Repeat | `uv run python show_me_once.py do` | The arm repeats the task; `done: True` |
 
-**Agent (new, in progress):** `uv run python show_me_once.py agent` lets an AI model do the job itself by writing short Python cells against our tested skills (look, pick, place, ask the human, done); every run is saved in the Show record's folder. Choose the model in `.env` (see `.env.example`: Gemini, OpenRouter or your own server); `--fake-brain` runs a scripted stand-in with no model at all.
+**Agent:** `uv run python show_me_once.py agent` lets an AI model do the job itself by writing short Python cells against our tested skills (look, pick, place, ask the human, done). Watch it, and answer its questions by typing or speaking, at http://127.0.0.1:8811/agent. Every run is saved in the Show record's folder. Choose the model in `.env` (see `.env.example`: Gemini, OpenRouter or your own server); `--fake-brain` runs a scripted stand-in with no model at all.
+
+**The sorting job:** `./start.sh sorting`, then `uv run python show_me_once.py sim-demo` (records a demonstration without a hand and plays judge; add `--odd` for a part the robot has never seen), then `agent`.
+
+**Teach by video instead:** `uv run python show_me_once.py understand --video clip.mp4` lets Gemini watch a short phone clip of the job and write the rule; then run `agent`. Needs a Gemini key.
 
 No Gemini key yet? Add `--fake-gemini` to steps 4 and 5: a colour detector stands in so you can test everything else. Only one command can drive the arm at a time, so stop the previous one with Ctrl+C.
 

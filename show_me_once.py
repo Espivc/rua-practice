@@ -7,6 +7,7 @@ Then, in another terminal tab:
   uv run python show_me_once.py pick-test     (simulator only) pick each block and drop it in the tray
   uv run python show_me_once.py mirror        open http://127.0.0.1:8810/hand: the arm follows your hand
   uv run python show_me_once.py understand    Gemini reads the latest Show record and names the task
+  uv run python show_me_once.py understand --video clip.mp4   or: Gemini learns the job from a phone video
   uv run python show_me_once.py do            Gemini repeats that task from the overhead camera (fixed script)
   uv run python show_me_once.py agent         an AI agent does the job itself by writing Python (see showme/agent.py)
   uv run python show_me_once.py sim-demo      (simulator only) record a demonstration without a hand, then play judge
@@ -118,6 +119,7 @@ def main() -> None:
     parser.add_argument("--fake-brain", action="store_true",
                         help="agent step, simulator only: a scripted stand-in instead of an AI model")
     parser.add_argument("--max-turns", type=int, default=20, help="agent step: most code cells the model may write")
+    parser.add_argument("--video", type=Path, help="understand step: learn the job from a phone video (Gemini only)")
     parser.add_argument("--odd", action="store_true", help="sim-demo, sorting scene: the judge adds a part never seen before")
     args = parser.parse_args()
     if args.step == "calibrate":
@@ -133,6 +135,9 @@ def main() -> None:
         from showme.agent import run_job
         record = args.record or (RECORDS / "latest.txt").read_text().strip()
         asyncio.run(run_job(RECORDS / record, args.camera, fake=args.fake_brain, max_turns=args.max_turns))
+    elif args.step == "understand" and args.video:
+        from showme import gemini
+        gemini.understand_video(args.video, RECORDS)
     else:
         from showme import gemini
         record = args.record or (RECORDS / "latest.txt").read_text().strip()

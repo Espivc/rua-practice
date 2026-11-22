@@ -379,6 +379,12 @@ class FakeBrain:
 def first_message(record: Path, task: dict | None) -> tuple[str, list[bytes]]:
     """The demonstration as the model sees it: every grab-and-drop the person made (misses
     are never recorded), marked G1/D1, G2/D2... on the before photo, plus the after photo."""
+    if not (record / "events.json").exists():  # taught by video: the rule, plus a few frames
+        frames = [f.read_bytes() for f in sorted(record.glob("frame_*.jpg"))]
+        text = (f"A person showed the job in a short video (frames attached: start, middle, end). "
+                f"The rule they showed: {task['rule']}\n"
+                f"Apply this rule to the table as it is now. Start with robo.look().")
+        return text, frames
     events = json.loads((record / "events.json").read_text())["events"]
     marks, pair = [], 0
     for e in events:
