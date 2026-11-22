@@ -1,4 +1,5 @@
-"""Make the printable A3 mat for Show me once: mat_A3.pdf (and mat_A3_preview.png).
+"""Make the printable mats for Show me once: mat_A3.pdf (and mat_A3_preview.png) for the arm,
+and mat_A4_practice.pdf for camera tests at home on A4 paper (vision-test --practice-mat).
 
     uv run python print_mat.py
 
@@ -8,24 +9,26 @@ from table.json, the same layout the simulator and the code use, so nothing need
 measuring.
 """
 
-import json
 from pathlib import Path
 
 import cv2
-import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from showme.table import aruco_dictionary, load_table
 
 HERE = Path(__file__).resolve().parent
+PRACTICE_TABLE = HERE / "table_a4_practice.json"
 DPI = 300
 INK, QUIET, ZONE, ZONE_FILL = (0, 0, 0), (110, 110, 110), (60, 60, 60), (238, 238, 238)  # greys only
 
 
-def render_mat(dpi: int = DPI) -> Image.Image:
-    """The mat as an image. The simulator textures its mat with this same picture."""
-    table = load_table()
+def render_mat(dpi: int = DPI, table: dict | None = None) -> Image.Image:
+    """The mat as an image. The simulator textures its mat with this same picture.
+    A table whose mat says "practice" (table_a4_practice.json) gets the A4 practice mat:
+    no arm outline, and the title and the 10 cm bar at the top between the markers."""
+    table = table or load_table()
     mat = table["mat"]
+    practice = bool(mat.get("practice"))
     width_mm, height_mm = mat["paper_mm"]
     w, h = round(width_mm / 25.4 * dpi), round(height_mm / 25.4 * dpi)
     x0, x1 = mat["paper_x"]
@@ -49,9 +52,11 @@ def render_mat(dpi: int = DPI) -> Image.Image:
     zone = table["safe_box"]
     z0, z1 = at(zone["x"][1], zone["y"][1]), at(zone["x"][0], zone["y"][0])
     d.rectangle([z0, z1], fill=ZONE_FILL, outline=ZONE, width=mm(0.8))
-    d.text((z0[0] + mm(3), z0[1] + mm(2)), "WORK ZONE",
+    d.text((z0[0] + mm(3), z0[1] + mm(2)), "PRACTICE AREA" if practice else "WORK ZONE",
            fill=ZONE, font=font)
-    d.text((z0[0] + mm(3), z1[1] - mm(7)), "The arm can only reach 13-23 cm in front of its base when pointing down",
+    d.text((z0[0] + mm(3), z1[1] - mm(7)),
+           "Put test objects here" if practice
+           else "The arm can only reach 13-23 cm in front of its base when pointing down",
            fill=QUIET, font=small)
 
     # OK square: where good parts go in the sorting job
@@ -61,7 +66,37 @@ def render_mat(dpi: int = DPI) -> Image.Image:
     d.rectangle([o0, o1], fill="white", outline=INK, width=mm(1.0))
     d.text(((o0[0] + o1[0]) / 2, (o0[1] + o1[1]) / 2), "OK", fill=INK, font=big, anchor="mm")
 
-    # base outline and turning axis
+    if not practice:
+        _draw_base(d, at, mm, mat, font)
+
+    # the 4 ArUco markers the camera finds (black and white; IDs 0-3)
+    side = round(table["markers"]["size"] * px_per_m)
+    for mid, (x, y) in table["markers"]["centres"].items():
+        marker = cv2.aruco.generateImageMarker(aruco_dictionary(table), int(mid), side)
+        u, v = at(x, y)
+        img.paste(Image.fromarray(marker).convert("RGB"), (round(u - side / 2), round(v - side / 2)))
+        d.text((u - side / 2, v + side / 2 + mm(1.5)), f"marker {mid}: keep visible, keep flat", fill=QUIET, font=small)
+
+    # title and print check
+    if practice:
+        d.text((w / 2, mm(8)), "Show me once: A4 practice mat", fill=INK, font=big, anchor="mt")
+        d.text((w / 2, mm(17)), "Camera tests only. The arm needs the A3 mat.", fill=QUIET, font=small, anchor="mt")
+        bar_x, bar_y = w / 2 - mm(50), mm(24)
+    else:
+        d.text((mm(12), h - mm(30)), "Show me once: A3 mat", fill=INK, font=big)
+        d.text((mm(12), h - mm(20)), "Mount the overhead camera so the arm is", fill=QUIET, font=small)
+        d.text((mm(12), h - mm(15)), "at the BOTTOM of the camera image.", fill=QUIET, font=small)
+        bar_x, bar_y = w - mm(12) - mm(100), h - mm(28)
+    d.rectangle([bar_x, bar_y, bar_x + mm(100), bar_y + mm(3)], fill=INK)
+    for k in range(11):
+        d.line([(bar_x + mm(10 * k), bar_y + mm(3)), (bar_x + mm(10 * k), bar_y + mm(5))], fill=INK, width=mm(0.3))
+    d.text((bar_x, bar_y + mm(6)), "Print at 100% (actual size): this bar must be 10 cm", fill=QUIET, font=small)
+
+    return img
+
+
+def _draw_base(d, at, mm, mat, font) -> None:
+    """The arm's base outline, its turning axis and a "forward" arrow (A3 mat only)."""
     base = mat["base_outline"]
     b0, b1 = at(base["x"][1], base["y"][1]), at(base["x"][0], base["y"][0])
     for i in range(0, round(b1[0] - b0[0]), mm(6)):  # dashed outline
@@ -79,33 +114,15 @@ def render_mat(dpi: int = DPI) -> Image.Image:
     d.line([(fx, fy + mm(12)), (fx, fy)], fill=INK, width=mm(0.6))
     d.polygon([(fx, fy - mm(2)), (fx - mm(2.5), fy + mm(3)), (fx + mm(2.5), fy + mm(3))], fill=INK)
 
-    # the 4 ArUco markers the camera finds (black and white; IDs 0-3)
-    side = round(table["markers"]["size"] * px_per_m)
-    for mid, (x, y) in table["markers"]["centres"].items():
-        marker = cv2.aruco.generateImageMarker(aruco_dictionary(table), int(mid), side)
-        u, v = at(x, y)
-        img.paste(Image.fromarray(marker).convert("RGB"), (round(u - side / 2), round(v - side / 2)))
-        d.text((u - side / 2, v + side / 2 + mm(1.5)), f"marker {mid}: keep visible, keep flat", fill=QUIET, font=small)
-
-    # title and print check
-    d.text((mm(12), h - mm(30)), "Show me once: A3 mat", fill=INK, font=big)
-    d.text((mm(12), h - mm(20)), "Mount the overhead camera so the arm is", fill=QUIET, font=small)
-    d.text((mm(12), h - mm(15)), "at the BOTTOM of the camera image.", fill=QUIET, font=small)
-    bar_x, bar_y = w - mm(12) - mm(100), h - mm(28)
-    d.rectangle([bar_x, bar_y, bar_x + mm(100), bar_y + mm(3)], fill=INK)
-    for k in range(11):
-        d.line([(bar_x + mm(10 * k), bar_y + mm(3)), (bar_x + mm(10 * k), bar_y + mm(5))], fill=INK, width=mm(0.3))
-    d.text((bar_x, bar_y + mm(6)), "Print at 100% (actual size): this bar must be 10 cm", fill=QUIET, font=small)
-
-    return img
-
 
 def main() -> None:
     img = render_mat()
     w, h = img.size
     img.save(HERE / "mat_A3.pdf", "PDF", resolution=DPI)
     img.resize((w // 6, h // 6)).save(HERE / "mat_A3_preview.png")
-    print("Saved mat_A3.pdf (print at 100%) and mat_A3_preview.png")
+    practice = render_mat(table=load_table(PRACTICE_TABLE))
+    practice.save(HERE / "mat_A4_practice.pdf", "PDF", resolution=DPI)
+    print("Saved mat_A3.pdf (print at 100%), mat_A3_preview.png and mat_A4_practice.pdf (A4, camera tests only)")
 
 
 if __name__ == "__main__":
