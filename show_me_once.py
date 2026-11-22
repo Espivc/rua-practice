@@ -128,6 +128,8 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=1, help="eval: random seed (same seed = same tables)")
     parser.add_argument("--odd-every", type=int, default=3, help="eval: every Nth run includes the unknown part (0 = never)")
     parser.add_argument("--yes", action="store_true", help="calibrate-arm: save the result without asking (simulator)")
+    parser.add_argument("--practice-mat", action="store_true",
+                        help="vision-test: use the A4 practice mat (mat_A4_practice.pdf) instead of the A3 mat")
     parser.add_argument("--odd", action="store_true", help="sim-demo, sorting scene: the judge adds a part never seen before")
     args = parser.parse_args()
     if args.step == "calibrate":
@@ -142,7 +144,7 @@ def main() -> None:
         asyncio.run(run_bench(args.runs or 10, args.fake_brain, args.max_turns, args.seed, args.odd_every))
     elif args.step == "vision-test":
         from showme.vision_test import vision_test
-        asyncio.run(vision_test(args.camera, runs=args.runs or 1, fake=args.fake_gemini))
+        asyncio.run(vision_test(args.camera, runs=args.runs or 1, fake=args.fake_gemini, practice=args.practice_mat))
     elif args.step == "calibrate-arm":
         from showme.calibrate_arm import calibrate_arm
         asyncio.run(calibrate_arm(args.camera, assume_yes=args.yes))

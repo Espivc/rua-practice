@@ -5,6 +5,11 @@ a small toy), then:
 
     uv run python show_me_once.py vision-test --camera usb:1            # a USB webcam, no RUA station
     uv run python show_me_once.py vision-test --camera usb:1 --runs 3   # 3 photos: is it consistent?
+    uv run python show_me_once.py vision-test --camera usb:1 --practice-mat   # on the A4 practice mat
+
+No A3 printer? Print mat_A4_practice.pdf on A4 at 100% and add --practice-mat: same markers,
+an OK square and a practice area, laid out in table_a4_practice.json. It tests the camera and
+Gemini only; positions are then on the page, not where the arm would be.
 
 Gemini lists every object it sees; we turn each into a table position with the mat markers,
 and say whether the arm could reach it and grip it. Put one object exactly in the middle of
@@ -28,7 +33,9 @@ from PIL import Image, ImageDraw, ImageFont
 from showme.camera import OverheadCamera
 from showme.table import TableMap, in_safe_box, load_table
 
-RECORDS = Path(__file__).resolve().parent.parent / "records"
+HERE = Path(__file__).resolve().parent.parent
+RECORDS = HERE / "records"
+PRACTICE_TABLE = HERE / "table_a4_practice.json"
 
 # Rough limits until per-object sizes are tuned on the real arm.
 MAX_GRIP_WIDTH_M = 0.045   # the jaws must close across the object's narrow side
@@ -72,7 +79,7 @@ def _fake_objects(tm: TableMap, table: dict) -> dict:
     return {"objects": objects}
 
 
-def _measure(obj: dict, tm: TableMap) -> dict:
+def _measure(obj: dict, tm: TableMap, table: dict) -> dict:
     """Gemini's answer for one object -> table position, size and what the arm can do."""
     guess = obj.get("height_cm")
     height = min(max(float(guess), 0.0) / 100, MAX_GUESS_HEIGHT_M) if isinstance(guess, (int, float)) else 0.04
@@ -83,7 +90,7 @@ def _measure(obj: dict, tm: TableMap) -> dict:
                    max(c[1] for c in corners) - min(c[1] for c in corners)])
     return {"name": str(obj.get("name", "object")), "x": x, "y": y, "height": height,
             "narrow": size[0], "long": size[1],
-            "reachable": in_safe_box(x, y), "grippable": size[0] <= MAX_GRIP_WIDTH_M and height <= MAX_HEIGHT_M,
+            "reachable": in_safe_box(x, y, table), "grippable": size[0] <= MAX_GRIP_WIDTH_M and height <= MAX_HEIGHT_M,
             "box": obj["box"], "top": obj["top"], "truth": obj.get("truth")}
 
 
@@ -108,16 +115,17 @@ def _draw(jpeg: bytes, found: list[dict], ok_px: tuple[float, float]) -> bytes:
     return buf.getvalue()
 
 
-def _line(i: int, f: dict) -> str:
+def _line(i: int, f: dict, practice: bool) -> str:
     can = []
     if not f["reachable"]:
-        can.append("OUT OF REACH: move it into the work zone")
+        can.append("OUTSIDE THE PRACTICE AREA" if practice else "OUT OF REACH: move it into the work zone")
     if f["narrow"] > MAX_GRIP_WIDTH_M:
         can.append(f"TOO WIDE for the jaws (over {MAX_GRIP_WIDTH_M * 100:.1f} cm)")
     if f["height"] > MAX_HEIGHT_M:
         can.append(f"TOO TALL for the arm (over {MAX_HEIGHT_M * 100:.0f} cm)")
-    verdict = "The arm can reach and grip it" if not can else "; ".join(can)
-    text = (f"{i}. {f['name']}: at x {f['x'] * 100:.1f} cm, y {f['y'] * 100:+.1f} cm; about "
+    verdict = ("The gripper could hold it" if practice else "The arm can reach and grip it") if not can else "; ".join(can)
+    where = "on the page" if practice else "from the arm's base"
+    text = (f"{i}. {f['name']}: at x {f['x'] * 100:.1f} cm, y {f['y'] * 100:+.1f} cm {where}; about "
             f"{f['narrow'] * 100:.1f} x {f['long'] * 100:.1f} cm, {f['height'] * 100:.1f} cm tall (Gemini's guess). "
             f"{verdict}")
     if f["truth"]:
@@ -129,17 +137,18 @@ def _grade(mm: float) -> str:
     return "good" if mm < GOOD_MM else "workable" if mm < FAIR_MM else "too far off: tell Claude"
 
 
-async def vision_test(camera_name: str, runs: int = 1, fake: bool = False) -> Path:
+async def vision_test(camera_name: str, runs: int = 1, fake: bool = False, practice: bool = False) -> Path:
     from showme import gemini
 
-    if fake and camera_name != "sim":
-        raise SystemExit("--fake-gemini only works with the simulator's camera (--camera sim)")
+    if fake and (camera_name != "sim" or practice):
+        raise SystemExit("--fake-gemini only works with the simulator's camera and its A3 mat (--camera sim)")
     if camera_name != "sim" and not camera_name.startswith("usb:"):
         raise SystemExit("vision-test reads the camera directly: use --camera usb:1 (or usb:0, usb:2) or --camera sim")
-    table = load_table()
+    table = load_table(PRACTICE_TABLE) if practice else load_table()
     camera = OverheadCamera.from_name(camera_name)
     folder = RECORDS / f"vision-{datetime.now().strftime('%H%M%S')}"
-    report: list[str] = [f"Vision test, camera {camera_name}, {runs} photo(s)"]
+    mat_name = "A4 practice mat" if practice else "A3 mat"
+    report: list[str] = [f"Vision test, camera {camera_name}, {runs} photo(s), {mat_name}"]
     all_runs: list[list[dict]] = []
     try:
         for run in range(1, runs + 1):
@@ -152,11 +161,11 @@ async def vision_test(camera_name: str, runs: int = 1, fake: bool = False) -> Pa
             except ValueError as error:
                 raise SystemExit(f"{error} Photo saved: {folder.relative_to(RECORDS.parent)}/photo_{run}.jpg")
             answer = _fake_objects(tm, table) if fake else await gemini.ask(DETECT_PROMPT, [jpeg])
-            found = [_measure(o, tm) for o in answer.get("objects", []) if o.get("top") and o.get("box")]
+            found = [_measure(o, tm, table) for o in answer.get("objects", []) if o.get("top") and o.get("box")]
             ok_px = tm.table_to_pixel(*table["ok_zone"]["xy"])
             (folder / f"marked_{run}.jpg").write_bytes(_draw(jpeg, found, ok_px))
             report.append(f"\nPhoto {run}: Gemini found {len(found)} object(s)")
-            report += [_line(i, f) for i, f in enumerate(found, 1)]
+            report += [_line(i, f, practice) for i, f in enumerate(found, 1)]
             all_runs.append(found)
     finally:
         camera.close()
@@ -182,7 +191,8 @@ async def vision_test(camera_name: str, runs: int = 1, fake: bool = False) -> Pa
         report.append("Consistency across photos (how far each object's position wandered):")
         report += [f"  {name}: found in {n} of {runs} photos, wandered {mm:.1f} mm ({_grade(mm)})"
                    for name, n, mm in spreads]
-    report.append(f"\nSaved in {folder.relative_to(RECORDS.parent)}/: green boxes = the arm can reach and grip it, "
+    report.append(f"\nSaved in {folder.relative_to(RECORDS.parent)}/: green boxes = "
+                  f"{'the gripper could hold it' if practice else 'the arm can reach and grip it'}, "
                   "orange = it can't; the blue cross is the OK square's centre.")
     text = "\n".join(report)
     (folder / "report.txt").write_text(text + "\n")
