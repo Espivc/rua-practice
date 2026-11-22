@@ -304,6 +304,28 @@ class AgentPage:
 
 
 # -- brains ---------------------------------------------------------------------------
+REPLY_DEADLINE_S = 150  # the longest one model reply may take, start to finish
+
+
+def _read_reply(request: urllib.request.Request, deadline_s: float) -> str:
+    """Send one chat request and return the reply text, giving up after deadline_s IN TOTAL.
+
+    A plain socket timeout is not enough: while a free model is queued, OpenRouter keeps the
+    connection alive by sending blank padding, so no single read ever times out and a call can
+    hang for hours. Reading in small pieces lets us check the clock between them."""
+    deadline = time.monotonic() + deadline_s
+    with urllib.request.urlopen(request, timeout=30) as response:
+        chunks = []
+        while True:
+            if time.monotonic() > deadline:
+                raise TimeoutError
+            chunk = response.read1(4096)  # returns what has arrived, so the clock is checked often
+            if not chunk:
+                break
+            chunks.append(chunk)
+    return json.loads(b"".join(chunks))["choices"][0]["message"]["content"] or ""
+
+
 class ChatBrain:
     """Any OpenAI-compatible chat endpoint: Gemini, OpenRouter, a local vLLM."""
 
@@ -330,9 +352,14 @@ class ChatBrain:
         request = urllib.request.Request(f"{self.base_url}/chat/completions", data=body, headers=headers)
         for attempt in (1, 2, 3):
             try:
-                with urllib.request.urlopen(request, timeout=180) as response:
-                    reply = json.load(response)["choices"][0]["message"]["content"] or ""
+                reply = _read_reply(request, deadline_s=REPLY_DEADLINE_S)
                 break
+            except TimeoutError:
+                if attempt < 3:
+                    print(f"[brain] no reply within {REPLY_DEADLINE_S} s, asking again", flush=True)
+                    continue
+                raise SystemExit(f"The model gave no reply within {REPLY_DEADLINE_S} s, 3 times. "
+                                 "Free models can queue for a long time: try again later or another model.") from None
             except urllib.error.HTTPError as error:
                 detail = error.read().decode(errors="replace")[:300]
                 if error.code in (429, 500, 502, 503) and attempt < 3:
