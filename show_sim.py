@@ -71,12 +71,12 @@ def build_model() -> mujoco.MjModel:
     for name in JOINTS:
         j = spec.joint(name)
         j.armature = 0.01
-        j.damping = np.array([0.5, 0.0, 0.0])
+        j.damping = np.array([0.6, 0.0, 0.0])  # passive damping keeps it stable
         a = spec.add_actuator()
         a.name = f"act_{name}"
         a.target = name
         a.trntype = mujoco.mjtTrn.mjTRN_JOINT
-        a.set_to_position(kp=60.0, kv=1.5)
+        a.set_to_position(kp=20.0, kv=0.3)  # soft like a real servo: RUA allows ~0.16 rad lag under 80% effort
         a.forcerange = [-FORCE_LIMIT, FORCE_LIMIT]
         a.forcelimited = True
     for g in spec.geoms:

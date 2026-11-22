@@ -32,6 +32,7 @@ class SkillError(RuntimeError):
 class Robot:
     def __init__(self, station: StationClient, lease) -> None:
         self.station = station
+        self.lease = lease
         self.arm = station.arm(ARM)  # reads, previews, enable
         self.move = lease.arm(ARM)  # motion needs the lease
         self.table = load_table()
