@@ -19,13 +19,15 @@
 
 Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapore, 29 Nov 2026).
 
+> **The goal: teach a robot a job in 10 seconds.** A small workshop or warehouse can't afford a robot programmer. A worker shows the arm a job once, by hand, for example sorting good parts from rejects. A Gemini 4 agent then does the job on its own, adapts when things move, and asks *"can you show me?"* when it meets something new. See [Where we're heading](#where-were-heading) for what is built and what is next.
+
 ✋ **Show, don't program.** A webcam tracks your hand and the arm mirrors it live. Pinch to grab, pinch again to drop.
 
 🧠 **Understand, not replay.** Gemini 4 looks at the before and after photos and names the task ("put the purple block in the tray"), so the robot learns the *goal*, not a recording of joint angles.
 
 🔎 **Works after things move.** Move the block, move the tray: Gemini finds them again, and a printed ArUco mat turns camera pixels into table positions to the millimetre.
 
-✅ **Checks its own work.** After each attempt Gemini looks at the table; if the task isn't done, the arm looks again and retries.
+✅ **Checks its own work.** A grip check notices when the jaws closed on nothing, so a missed grab is never learned or counted. After each attempt Gemini looks at the table; if the task isn't done, the arm looks again and retries.
 
 🛡️ **Safe by design.** Every move goes through Hebbian's RUA SDK with reach checks, a fixed work zone and a parked pose that keeps the camera's view clear.
 
@@ -79,6 +81,8 @@ Then, in a second terminal:
 | 4. Understand | `uv run python show_me_once.py understand` | `Task: Put the purple block in the blue tray` |
 | 5. Repeat | `uv run python show_me_once.py do` | The arm repeats the task; `done: True` |
 
+**Agent (new, in progress):** `uv run python show_me_once.py agent` lets an AI model do the job itself by writing short Python cells against our tested skills (look, pick, place, ask the human, done); every run is saved in the Show record's folder. Choose the model in `.env` (see `.env.example`: Gemini, OpenRouter or your own server); `--fake-brain` runs a scripted stand-in with no model at all.
+
 No Gemini key yet? Add `--fake-gemini` to steps 4 and 5: a colour detector stands in so you can test everything else. Only one command can drive the arm at a time, so stop the previous one with Ctrl+C.
 
 <details>
@@ -87,7 +91,7 @@ No Gemini key yet? Add `--fake-gemini` to steps 4 and 5: a colour detector stand
 1. Open http://127.0.0.1:8810/hand in Chrome or Edge and allow the camera.
 2. Press **Start show** (or tick **Voice** and say "start"). The arm parks and the "before" photo is taken.
 3. Hold one hand up to the webcam. The gripper follows it: left and right are left and right; raising your hand moves the gripper away from the base.
-4. Hold the gripper over a block and **pinch** your thumb and index finger to grab it. Move to the tray and pinch again to drop it.
+4. Hold the gripper over a block and **pinch** your thumb and index finger to grab it. Move to the tray and pinch again to drop it. A pinch over empty table just reopens the gripper ("missed"); it is not recorded, so try again as often as you like. The robot learns from your last grab and drop.
 5. Press **Stop show** (or say "stop"). The "after" photo and the Show record are saved in `records/`.
 
 </details>
@@ -155,12 +159,25 @@ sim.py, press_test.py  An earlier practice task: pressing buttons on a pump pane
 - **2D understanding.** Gemini reasons from a top-down photo; heights come from `table.json`, not from depth sensing.
 - **One object per task** for now: pick one thing, place it in one target.
 
-## Roadmap
+## Where we're heading
 
-- Check where the real arm sits by touching printed crosshairs, and correct the offset.
-- Detect a missed grip from the gripper's closing position, and retry.
-- Retry and clear messages when Gemini is busy or out of quota.
-- Multi-step demonstrations ("sort the blocks by colour").
+**Built and tested in the simulator:** hand-mirroring with pinch to grab, the grip check, the Show record, Gemini understanding the task, and a scripted repeat that works after the block and the tray are moved (tested with a stand-in for Gemini).
+
+**Next: an agent in the loop.** Today a fixed script runs the repeat (pick, place, check, retry) and Gemini only names and points. Next, Gemini 4 drives the job itself through RUA's agent loop, step by step, with tools we write and test:
+
+| Tool | What it does |
+| --- | --- |
+| `look` | Takes an overhead photo; pixels map to table positions through the mat's markers |
+| `pick_at(x, y)` | Picks up what is there; reports "missed" if the gripper closed on nothing |
+| `place_at(x, y)` | Puts down what is held |
+| `ask_human(question)` | Asks the person, or asks them to show it by hand |
+| `done` | Ends the job when the photo shows it is finished |
+
+Every tool checks the arm's reach before it moves. The scripted repeat stays as a switch for the stage.
+
+**The demo job: sorting parts.** Show one good part onto a printed OK square and one marked part into a reject tray. The agent states the rule it learned and sorts the rest. When a judge adds a part it has never seen, it asks to be shown.
+
+**Also planned:** check where the real arm sits by touching printed crosshairs, and correct the offset; clear messages and retries when Gemini is busy or out of quota.
 
 ## Troubleshooting
 
@@ -173,5 +190,6 @@ sim.py, press_test.py  An earlier practice task: pressing buttons on a pump pane
 
 - [Hebbian Robotics](https://github.com/Hebbian-Robotics/rua) for the RUA SDK, and Google DeepMind for Gemini.
 - [LeRobot](https://huggingface.co/docs/lerobot/so101) for the SO-101 arm.
+- [PyRUA-Lean](https://github.com/DAGroup-PKU/PyRUA-Lean) (DAGroup-PKU, Apache-2.0) for the agent design: the model writes Python cells against a robot library instead of one tool call per move.
 - [goof-e](https://github.com/pjoshi30/goof-e), an open-source SO-101 desk robot, for the idea of a printed ArUco mat and practical lessons on real-arm calibration and gripping.
 - [MediaPipe](https://ai.google.dev/edge/mediapipe) for hand tracking, and [MuJoCo](https://mujoco.org) for simulation.

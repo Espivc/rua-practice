@@ -7,7 +7,8 @@ Then, in another terminal tab:
   uv run python show_me_once.py pick-test     (simulator only) pick each block and drop it in the tray
   uv run python show_me_once.py mirror        open http://127.0.0.1:8810/hand: the arm follows your hand
   uv run python show_me_once.py understand    Gemini reads the latest Show record and names the task
-  uv run python show_me_once.py do            Gemini repeats that task from the overhead camera
+  uv run python show_me_once.py do            Gemini repeats that task from the overhead camera (fixed script)
+  uv run python show_me_once.py agent         an AI agent does the job itself by writing Python (see showme/agent.py)
 
 Add --camera table to use a real overhead camera through RUA (start RUA with --camera table=0).
 """
@@ -65,11 +66,14 @@ async def pick_test() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=["calibrate", "pick-test", "mirror", "understand", "do"])
+    parser.add_argument("step", choices=["calibrate", "pick-test", "mirror", "understand", "do", "agent"])
     parser.add_argument("--camera", default="sim", help="'sim' (default) or a RUA camera name such as 'table'")
     parser.add_argument("--record", help="Show record folder name in records/ (default: the latest)")
     parser.add_argument("--fake-gemini", action="store_true",
                         help="simulator only: answer from the simulator's own state instead of calling Gemini")
+    parser.add_argument("--fake-brain", action="store_true",
+                        help="agent step, simulator only: a scripted stand-in instead of an AI model")
+    parser.add_argument("--max-turns", type=int, default=20, help="agent step: most code cells the model may write")
     args = parser.parse_args()
     if args.step == "calibrate":
         asyncio.run(calibrate(args.camera))
@@ -78,6 +82,10 @@ def main() -> None:
     elif args.step == "mirror":
         from showme.mirror import run_mirror
         asyncio.run(run_mirror(args.camera))
+    elif args.step == "agent":
+        from showme.agent import run_job
+        record = args.record or (RECORDS / "latest.txt").read_text().strip()
+        asyncio.run(run_job(RECORDS / record, args.camera, fake=args.fake_brain, max_turns=args.max_turns))
     else:
         from showme import gemini
         record = args.record or (RECORDS / "latest.txt").read_text().strip()

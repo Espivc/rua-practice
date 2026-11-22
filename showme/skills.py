@@ -10,6 +10,8 @@ in metres from table.json's frame; heights come from table.json too.
         await robot.park()
 """
 
+import asyncio
+import time
 from contextlib import asynccontextmanager
 
 from hebbian_rua import StationClient
@@ -22,6 +24,7 @@ ARM = "follower"
 STATION = "http://127.0.0.1:8792"
 PARK = [1.7, -1.6, 1.3, 1.4, 0.0]  # turned to the side, off the mat and out of the overhead view
 YAWS = [90, -90, 0, 180, 45, -45, 135, -135]  # jaw twists to try, in degrees
+LEASE_WAIT_S = 30  # how long to wait for another program to let go of the arm
 TRAVEL_SPEED, SLOW_SPEED = 1.5, 0.8  # rad/s
 OPEN, CLOSED = 1.0, 0.0
 
@@ -44,14 +47,22 @@ class Robot:
     async def connect(cls, task: str = "show me once", server: str = STATION):
         async with StationClient(server) as station:
             arm = station.arm(ARM)
-            try:
-                holding = station.holding_lease(task)
-                lease = await holding.__aenter__()
-            except LeaseHeldElsewhere as error:
-                raise SystemExit(
-                    f"{error}. Only one program can move the arm at a time: stop the other one "
-                    "with Ctrl+C in its terminal tab (or wait a few seconds if you just closed it)."
-                ) from None
+            # A program that just stopped can hold the arm for a few more seconds (until its
+            # lease runs out), so wait for it rather than failing straight away.
+            deadline = time.monotonic() + LEASE_WAIT_S
+            while True:
+                try:
+                    holding = station.holding_lease(task)
+                    lease = await holding.__aenter__()
+                    break
+                except LeaseHeldElsewhere as error:
+                    if time.monotonic() > deadline:
+                        raise SystemExit(
+                            f"{error}. Only one program can move the arm at a time: stop the other "
+                            "one with Ctrl+C in its terminal tab, then try again."
+                        ) from None
+                    print("waiting for the other program to let go of the arm...", flush=True)
+                    await asyncio.sleep(2)
             try:
                 if (await arm.state()).mode != ArmMode.holding:
                     enabled = await arm.enable()
@@ -101,7 +112,9 @@ class Robot:
                           f"hover over ({x:.3f}, {y:.3f})")
 
     async def pick_at(self, x: float, y: float) -> None:
-        """Open, hover above (x, y), lower to grasp height, close, lift."""
+        """Open, hover above (x, y), lower to grasp height, close, lift.
+
+        Raises SkillError if the jaws closed on nothing (after reopening and lifting)."""
         self._guard(x, y)
         o = await self.down_orientation(x, y)
         tz = self.table["table_z"]
@@ -112,6 +125,12 @@ class Robot:
         closed = await self.move.set_gripper(CLOSED)  # stops on contact: "completed" either way
         if not closed.completed:
             raise SkillError(f"close gripper: {closed.outcome.value} {closed.detail or ''}")
+        # Grip check: jaws that closed all the way hold nothing; an object stops them part-way.
+        opening = (await self.arm.state()).gripper_opening
+        if opening is not None and opening < self.table["grip_empty_below"]:
+            await self._check(await self.move.set_gripper(OPEN), "open gripper")
+            await self.hover(x, y)
+            raise SkillError(f"missed: nothing in the gripper (it closed to {opening:.2f})")
         await self.hover(x, y)
 
     async def drop_at(self, x: float, y: float) -> None:

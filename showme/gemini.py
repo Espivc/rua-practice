@@ -110,9 +110,22 @@ def _colour_word(text: str) -> str:
     raise ValueError(f"fake Gemini only knows colours {list(COLOURS)}; got '{text}'")
 
 
+def last_demo(events: list[dict]) -> list[dict]:
+    """The demonstration to learn from: the last grab and the drop after it.
+
+    People retry while showing; the last complete grab-and-drop is the one they meant.
+    (Missed grabs are never recorded: see the grip check in skills.pick_at.)"""
+    picks = [i for i, e in enumerate(events) if e["type"] == "pick"]
+    if not picks:
+        raise SystemExit("The Show record has no grab in it. Run mirror again and grab something.")
+    i = picks[-1]
+    drops = [e for e in events[i + 1:] if e["type"] == "drop"]
+    return [events[i], *drops[:1]]
+
+
 def fake_understand(before: bytes, events: list[dict]) -> dict:
     rgb = np.array(Image.open(io.BytesIO(before)).convert("RGB"))
-    u, v = next(e["pixel_in_before"] for e in events if e["type"] == "pick")
+    u, v = events[0]["pixel_in_before"]
     patch = rgb[max(0, v - 25):v + 25, max(0, u - 25):u + 25]
     counts = {c: int(_mask(patch, c).sum()) for c in ("red", "green", "purple")}
     colour = max(counts, key=counts.get)
@@ -154,7 +167,7 @@ def _mark(jpeg: bytes, points: list[tuple[float, float, str]]) -> bytes:
 # -- the two steps -------------------------------------------------------------------
 async def understand(record: Path, camera_name: str = "sim", fake: bool = False) -> dict:
     before, after = (record / "before.jpg").read_bytes(), (record / "after.jpg").read_bytes()
-    events = json.loads((record / "events.json").read_text())["events"]
+    events = last_demo(json.loads((record / "events.json").read_text())["events"])
     marks = [(*e["pixel_in_before"], str(i + 1)) for i, e in enumerate(events) if "pixel_in_before" in e]
     marked = _mark(before, marks)
     (record / "before_marked.jpg").write_bytes(marked)

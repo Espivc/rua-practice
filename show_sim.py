@@ -49,6 +49,7 @@ BLOCKS = {  # name: colour, starting (x, y)
 }
 TRAY_START, TRAY_HALF, TRAY_WALL = (0.18, -0.08), 0.055, 0.025  # 11 cm square, walls under 3 cm
 CLOSE_BELOW, OPEN_ABOVE = 0.35, 0.6  # gripper angles (rad) that count as closed / open
+JAW_STOP = CLOSE_BELOW - 0.01  # a held block stops the jaws here, like a real cube would
 TOP_CAMERA = (*TABLE["camera_xy"], TABLE["camera_height"])
 FRONT_CAMERA = (0.62, -0.30, 0.40)
 
@@ -225,8 +226,14 @@ class Plant:
                     self.d.ctrl[5] = gripper
             else:
                 self.d.ctrl[:] = [self.d.qpos[a] for a in self.qadr]
+            g = self.qadr[5]
             for _ in range(max(1, round(seconds / self.m.opt.timestep))):
                 mujoco.mj_step(self.m, self.d)
+                if self.held is not None and self.d.qpos[g] < JAW_STOP:
+                    # The jaws can't pass through the block: they stop on it, so the
+                    # gripper reads "not fully closed", exactly what the grip check uses.
+                    self.d.qpos[g] = JAW_STOP
+                    self.d.qvel[self.vadr[5]] = 0.0
             self._grasp_logic()
 
     def scene(self) -> dict:
