@@ -79,22 +79,20 @@ If an API key can't use Hydrogen or Carbon, the code falls back to Gemini 4 Argo
 Runs fully in simulation: no arm needed. You need a Mac with Apple silicon, Linux x86-64, or Windows with Ubuntu 24.04 in WSL2 (run the commands in the Ubuntu terminal and open the pages in your Windows browser).
 
 ```bash
-# 1. Install uv (Python project manager)
-curl -LsSf https://astral.sh/uv/install.sh | sh && source $HOME/.local/bin/env
-
-# 2. Get the code
 git clone https://github.com/Espivc/rua-practice.git
 cd rua-practice
-uv sync
-
-# 3. Optional: your Gemini key (free at https://aistudio.google.com)
-cp .env.example .env        # then paste the key into .env; it is never uploaded
-
-# 4. Start the RUA station and the simulator
-./start.sh show             # wait for READY, then open http://127.0.0.1:8800/live
+./setup.sh      # once: installs everything, asks for your Gemini key (typing is hidden), checks the setup
+./go.sh         # every session: starts the simulator and shows a menu
 ```
 
-Then, in a second terminal:
+`./go.sh` is the whole session in one terminal: it starts the RUA station, opens the pages in your browser, and offers a menu (teach by hand, teach by phone video, do the job, health check). No key yet? Press Enter at the key question: the simulator runs with a stand-in for Gemini. Get a free key at https://aistudio.google.com and add it later with `./setup.sh key`.
+
+**On the real arm:** plug in the arm and the overhead webcam, lay the mat under the camera, and run `./go.sh real`. It finds the overhead camera by itself (the one that sees the mat's markers), starts the station, runs the health check, and the menu adds the three one-time checks in order: camera and mat, where the arm stands, grip check.
+
+<details>
+<summary><b>The single commands behind the menu</b></summary>
+
+Start the station yourself with `./start.sh show` (wait for READY, then open http://127.0.0.1:8800/live). Then, in a second terminal:
 
 | Step | Command | What you should see |
 | --- | --- | --- |
@@ -115,6 +113,8 @@ Then, in a second terminal:
 **Make the 1-minute demo video:** drop your clips into `film/` with the names in `video_shots.json` (`1_show.mp4`, `3_plan.jpg`, ...), add `film/voiceover.m4a` if you have one, then run `uv run python show_me_once.py make-video`. It builds `records/demo.mp4` (60 s, 1080p, captions and title cards) in under a minute; a missing clip becomes a placeholder. `record-sim --out film/4_do.mp4 --seconds 30` records simulator footage; then set `corner_note` to `"Simulator"` in `video_shots.json` so the video says so.
 
 No Gemini key yet? Add `--fake-gemini` to steps 4 and 5: a colour detector stands in so you can test everything else. Only one command can drive the arm at a time, so stop the previous one with Ctrl+C.
+
+</details>
 
 <details>
 <summary><b>Showing a task with your hand (mirror mode)</b></summary>
@@ -160,7 +160,7 @@ Keep blocks and the tray inside the work zone: x 0.13 to 0.23 m, y −0.13 to 0.
 
 `mat_A3.pdf` is the real-world twin of the simulator's mat: the simulator textures its table with the very same image. Print it in black and white on A3 at 100% (the bar must measure 10 cm), tape it flat and stand the arm's base on the dashed outline. The work zone and the four markers are then exactly where `table.json` says, so nothing needs measuring. The camera needs only 2 of the 4 markers, so the arm may hide some. Regenerate the mat with `uv run python print_mat.py` if `table.json` changes.
 
-**On the real arm, in this order:** start the station with `./start.sh real 1` (the arm plugged in by USB, camera 1 as the overhead camera), then `calibrate --camera table` (camera sees the 4 markers), `grip-check --camera table` (measures how far the gripper closes empty and on a part, and saves the threshold that spots missed grabs), and `calibrate-arm --camera table` (below). If the camera won't work through the station, start it as `./start.sh real` and use `--camera usb:1` instead.
+**On the real arm:** `./go.sh real` does this for you. By hand, in this order: start the station with `./start.sh real` (the arm plugged in by USB), find the camera with `find-camera` (prints for example `usb:1`), then `calibrate --camera usb:1` (camera sees the 4 markers), `calibrate-arm --camera usb:1` (below) and `grip-check --camera usb:1` (measures how far the gripper closes empty and on a part, and saves the threshold that spots missed grabs). To read the camera through the RUA station instead, start it as `./start.sh real 1` and use `--camera table`, or run `./go.sh real table 1`.
 
 **Before the first real run, let the arm calibrate itself** (about 3 minutes): `uv run python show_me_once.py calibrate-arm --camera table`. Clear the work zone, put one part on the OK square when asked, and the arm picks and places it a few times while the overhead camera measures how far its base is off the printed outline. It shows the result and saves it to `table.json` (`arm_offset`) only if you confirm. Practise it in the simulator with a deliberately misplaced arm: `./start.sh sorting --arm-misplaced 0.008,-0.006`, then `uv run python show_me_once.py calibrate-arm`.
 
@@ -196,6 +196,8 @@ show_sim.py          MuJoCo simulator: arm, mat, parts, tray, cameras, scene API
 table.json           Table layout: the one source for the simulator, the code and the mat
 print_mat.py         Makes mat_A3.pdf (and the A4 practice mat) from table.json
 video_shots.json     The demo video's shot list
+setup.sh             Once: installs the packages, saves your Gemini key, checks the setup
+go.sh                Every session: starts everything and shows a menu (simulator or real arm)
 start.sh             Starts the RUA station with a simulator, or with the real arm
 sim.py, press_test.py  An earlier practice task: pressing buttons on a pump panel
 ```
@@ -228,7 +230,7 @@ sim.py, press_test.py  An earlier practice task: pressing buttons on a pump pane
 
 ## Troubleshooting
 
-- **Not sure what's wrong?** Run `uv run python show_me_once.py doctor` (add `--camera usb:1` or `--camera table`): it checks the key, which Gemini 4 models it can use, the station, the camera and the mat markers, and says how to fix each problem.
+- **Not sure what's wrong?** Press `d` in the `./go.sh` menu, or run `uv run python show_me_once.py doctor` (add `--camera usb:1` or `--camera table`): it checks the key, which Gemini 4 models it can use, the station, the camera and the mat markers, and says how to fix each problem.
 - **Gemini returns 403:** Google rejects API keys with no restriction. In AI Studio, add an API restriction to the key (Generative Language API).
 - **"Only one program can move the arm at a time":** stop the other command with Ctrl+C, wait a few seconds, try again.
 - **Something stuck:** run `./start.sh show` again; it restarts the station and the simulator.

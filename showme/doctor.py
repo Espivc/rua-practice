@@ -74,9 +74,9 @@ def _check_gemini(r: Report) -> None:
     print("Gemini")
     load_environment()
     if not (HERE / ".env").exists():
-        r.fix("no .env file", "create it with your key: see the README's quick start")
+        r.fix("no .env file", "run ./setup.sh: it asks for your Gemini key (typing is hidden) and saves it")
     if not os.environ.get("GEMINI_API_KEY"):
-        r.fix("no GEMINI_API_KEY", "save your key in .env (GEMINI_API_KEY=...)")
+        r.fix("no GEMINI_API_KEY", "run ./setup.sh key and paste your Gemini key (typing is hidden)")
         return
     r.ok("GEMINI_API_KEY is set (not shown)")
     if os.environ.get("AGENT_MODEL"):

@@ -12,6 +12,7 @@ On a Mac the built-in camera is usually usb:0, so a plugged-in webcam is usually
 import asyncio
 import io
 import urllib.request
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
@@ -75,3 +76,43 @@ class OverheadCamera:
 
     async def rgb(self) -> np.ndarray:
         return np.array(Image.open(io.BytesIO(await self.jpeg())).convert("RGB"))
+
+
+FIND_UP_TO = 6  # USB camera numbers tried by find_usb_camera
+
+
+def find_usb_camera(table: dict, out: Path | None = None) -> tuple[int | None, list[dict]]:
+    """Which USB camera is the overhead one? Tries usb:0 to usb:5 and counts the mat's markers
+    in each picture: the overhead camera is the one that sees the mat. Saves a snapshot of each
+    camera that answers into `out`, so a person can look. Returns (best number or None, what
+    each camera showed). No station needed, and nothing is asked of the person."""
+    import cv2
+
+    from showme.table import find_markers
+
+    seen = []
+    for index in range(FIND_UP_TO):
+        capture = cv2.VideoCapture(index)
+        if not capture.isOpened():
+            capture.release()
+            continue
+        capture.set(cv2.CAP_PROP_FRAME_WIDTH, USB_SIZE[0])
+        capture.set(cv2.CAP_PROP_FRAME_HEIGHT, USB_SIZE[1])
+        frame = None
+        for _ in range(USB_WARMUP_FRAMES):
+            ok, got = capture.read()
+            frame = got if ok else frame
+        capture.release()
+        if frame is None:
+            continue
+        try:
+            markers = len(find_markers(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB), table))
+        except ValueError:  # fewer than 2 markers in view
+            markers = 0
+        if out is not None:
+            out.mkdir(parents=True, exist_ok=True)
+            cv2.imwrite(str(out / f"camera_usb{index}.jpg"), frame)
+        seen.append({"index": index, "markers": markers, "size": f"{frame.shape[1]}x{frame.shape[0]}"})
+    with_mat = [c for c in seen if c["markers"] >= 2]
+    best = max(with_mat, key=lambda c: c["markers"])["index"] if with_mat else None
+    return best, seen
