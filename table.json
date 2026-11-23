@@ -57,14 +57,14 @@
     0.17,
     0.0
   ],
-  "block_height": 0.04,
+  "block_height": 0.03,
   "parts": {
     "colour_rgb": [
       0.2,
       0.68,
       0.3
     ],
-    "mark_side": 0.02,
+    "mark_side": 0.015,
     "mark_height": 0.001,
     "mark_rgb": {
       "red": [
@@ -88,9 +88,11 @@
   "grasp_height": 0.02,
   "hover_height": 0.06,
   "drop_height": 0.06,
-  "grasp_offset": 0.023,
-  "grasp_opening": 0.45,
-  "_grasp_note": "The SO-101's tool point is the inner face of the fixed jaw; the moving jaw closes toward it. To hold a part in the middle of the jaws, the tool goes grasp_offset (half the part + 3 mm) beside the part's centre, on the fixed-jaw side. grasp_opening (0 closed, 1 fully open): 0.45 clears a 4 cm part by about 7 mm on the way down (0.35 is too small) while keeping the open jaw's reach short (5 cm instead of 6.5 at 0.6).",
+  "place_height": 0.035,
+  "_place_note": "Where there are no walls (the OK area), the arm lowers the part until its bottom is 15 mm above the mat before letting go (tool at place_height), instead of dropping it from drop_height. studies/drop_test.md: from 15 mm all gentle places stay in their spot. Lower, the opening jaw would swing into the tray wall. The tray keeps drop_height: its walls hold the part.",
+  "grasp_offset": 0.018,
+  "grasp_opening": 0.25,
+  "_grasp_note": "The SO-101's tool point is the inner face of the fixed jaw; the moving jaw closes toward it. To hold a part in the middle of the jaws, the tool goes grasp_offset (half the part + 3 mm) beside the part's centre, on the fixed-jaw side. grasp_height is where the jaws hold it (20 mm up a 30 mm part). grasp_opening 0.25 clears a 30 mm part by about 8 mm on the way down (measured in the simulator); the jaws touch it at about 0.16. grip_empty_below is set by grip-check on the real arm.",
   "grip_empty_below": 0.08,
   "_grip_note": "After closing, a gripper opening below grip_empty_below (0 closed, 1 open) means it grabbed nothing. Simulator: empty 0.00, holding a 4 cm block about 0.38. On the real arm, run show_me_once.py grip-check: it measures both and saves the halfway value.",
   "safe_box": {
@@ -110,19 +112,29 @@
     ],
     "half": [
       0.045,
-      0.025
+      0.02
     ]
   },
   "ok_zone": {
     "xy": [
       0.18,
-      0.01
+      0.02
     ],
     "half": [
       0.045,
-      0.025
+      0.02
     ]
   },
-  "_zones_note": "Three areas in a row, as the camera sees them: new parts on the left, the OK area in the middle, the tray on the right. Each holds 2 parts side by side (half is [x, y]). The jaws close along y and, when picking, reach 5 cm toward the tray and 4 cm the other way (measured in the simulator, show_sim.py jaw clearance): parts are only picked from the new-parts area, which keeps that room clear. Drops never go below part height, so the OK area and the tray can be tight.",
+  "tray": {
+    "xy": [
+      0.18,
+      -0.09
+    ],
+    "inner": 0.09,
+    "wall": 0.002,
+    "height": 0.025,
+    "floor": 0.002
+  },
+  "_zones_note": "Three areas in a row, as the camera sees them: new parts on the left, the OK area in the middle, the reject tray on the right (its outline is printed on the mat). New parts and OK hold 2 parts side by side (half is [x, y]); the tray holds up to 4. The jaws close along y; when picking a 30 mm part with the jaws 25% open they reach 35 mm toward the tray and 30 mm the other way from its centre (measured in the simulator, show_sim.py jaw clearance). The robot only picks from the new-parts area. The tray's far wall stays 13 mm inside the markers' edge so its walls never hide a marker from the camera.",
   "_reach_note": "Pointing straight down, the SO-101 can only hover up to about 6 cm above the table, and only between x 0.13 and 0.23. Keep the cube and the tray inside safe_box; tray walls under 3 cm."
 }

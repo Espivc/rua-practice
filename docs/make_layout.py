@@ -18,9 +18,7 @@ from print_mat import render_mat
 from showme.table import load_table, new_part_spots, ok_slots, tray_slots
 
 DPI = 60
-TRAY = {"xy": [0.18, -0.08], "half_size": 0.055}  # show_sim.py TRAY_START, TRAY_HALF
-TRAY_WALL = 0.002
-JAW_REACH = (0.050, 0.038, 0.008)  # m from a part's centre when picking: toward -y, toward +y, along x
+JAW_REACH = (0.035, 0.030, 0.007)  # m from a part's centre when picking: toward -y, toward +y, along x
                                    # (measured in the simulator: show_sim.py jaw clearance)
 
 
@@ -62,8 +60,10 @@ def main() -> None:
         if label:
             d.text(((a + c) / 2, (b + e) / 2), label, fill="grey", anchor="mm", font=ImageFont.load_default(size=13))
 
-    square(*TRAY["xy"], TRAY["half_size"] + TRAY_WALL, outline=rgb(parts["tray_rgb"]), width=4)
-    tray = tray_slots(TRAY, table)
+    tray_def = table["tray"]
+    tray_box = {"xy": tray_def["xy"], "half_size": tray_def["inner"] / 2}
+    square(*tray_def["xy"], tray_def["inner"] / 2 + tray_def["wall"], outline=rgb(parts["tray_rgb"]), width=4)
+    tray = tray_slots(tray_box, table)
     for (x, y), m in zip(tray[:3], ("red", "red", "blue")):
         part(x, y, m)
     free(*tray[3], "free")
@@ -80,7 +80,8 @@ def main() -> None:
     d.rectangle([a, b, c, e], outline=(230, 120, 0), width=3)
     d.text((c + 4, b), "gripper's room\nwhen picking", fill=(230, 120, 0), font=ImageFont.load_default(size=12))
     font = ImageFont.load_default(size=16)
-    d.text((10, img.height - 24), f"To scale: A3 mat {w_mm} x {h_mm} mm, parts 40 mm, tray 114 mm outside. "
+    d.text((10, img.height - 24), f"To scale: A3 mat {w_mm} x {h_mm} mm, parts {table['block_height'] * 1000:.0f} mm, "
+           f"tray {(table['tray']['inner'] + 2 * table['tray']['wall']) * 1000:.0f} mm outside. "
            "End of the demo: 2 plain in OK, 2 red + 1 blue in the tray.", fill="black", font=font)
     out = Path(__file__).with_name("layout_to_scale.png")
     img.save(out)

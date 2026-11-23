@@ -142,7 +142,7 @@ Keep blocks and the tray inside the work zone: x 0.13 to 0.23 m, y −0.13 to 0.
 
 ## Hardware for the real arm
 
-The organisers provide the SO-101 arm. We bring an overhead USB webcam on a boom stand, the printed A3 mat, and 3D-printed parts: green 4 cm cubes, two with a red mark (rejects), one with a blue mark (the part the robot has never seen), and a blue reject tray. The mat has three areas in a row: new parts, OK, and the tray; the robot picks only from the new-parts area, where the open gripper has room. The simulator draws the parts and the layout from the same numbers, so the pictures here match the real table. The marks are printed with a colour change, so there are no stickers.
+The organisers provide the SO-101 arm. We bring an overhead USB webcam on a boom stand, the printed A3 mat, and 3D-printed parts: green 3 cm cubes, two with a red mark (rejects), one with a blue mark (the part the robot has never seen), and a blue reject tray. The mat has three areas in a row: NEW PARTS, OK and REJECT TRAY; the robot picks only from NEW PARTS, where the open gripper has room. The simulator draws the parts and the layout from the same numbers, so the pictures here match the real table. The marks are printed with a colour change, so there are no stickers.
 
 **The full list, the STL files, how to print the colour marks, and a to-scale drawing of the mat: [docs/HARDWARE.md](docs/HARDWARE.md).** Rules, schedule and how we use the hackathon's resources: [docs/HACKATHON.md](docs/HACKATHON.md).
 
@@ -207,7 +207,7 @@ sim.py, press_test.py  An earlier practice task: pressing buttons on a pump pane
 - **Small reach pointing down.** The SO-101 can only hover about 6 cm above the table, between 13 and 23 cm in front of its base. That sets the work zone and the tray height.
 - **Simplified grasping in the simulator.** A block sticks to the jaws when they close around it. Real printed cubes can slip, so the real arm still needs the grip check.
 - **2D understanding.** Gemini reasons from a top-down photo; heights come from `table.json`, not from depth sensing.
-- **One part size per job** for now: grip height, jaw opening and the camera's height correction all assume 4 cm parts (`table.json`).
+- **One part size per job** for now: grip height, jaw opening and the camera's height correction all come from one part size in `table.json` (3 cm).
 
 ## Where we're heading
 

@@ -25,7 +25,7 @@ from pathlib import Path
 
 from showme.agent import run_job
 from showme.calibrate_arm import _sim
-from showme.table import new_part_spots, ok_slots, tray_slots
+from showme.table import load_table, new_part_spots, ok_slots, tray_slots
 
 EXPECTED = {None: "ok", "red": "tray", "blue": "tray"}  # the rule; the simulated person sends blue to the tray
 SIMULATED_ANSWER = "Put it in the reject tray."
@@ -37,7 +37,8 @@ def _random_table(rng: random.Random, with_odd: bool) -> list[tuple[str, float, 
     names = list(state["blocks"])
     for i, name in enumerate(names):
         _sim("/move", {"name": name, "x": 1.5, "y": 0.3 * i})
-    _sim("/move", {"name": "tray", "x": 0.18 + rng.uniform(-0.008, 0.008), "y": -0.08 + rng.uniform(-0.006, 0.006)})
+    (tx, ty) = load_table()["tray"]["xy"]  # a person puts the tray on its outline, a few mm off
+    _sim("/move", {"name": "tray", "x": tx + rng.uniform(-0.005, 0.005), "y": ty + rng.uniform(-0.005, 0.005)})
     ok = ok_slots()[0]
     _sim("/move", {"name": "good1", "x": ok[0], "y": ok[1]})
     tray = tray_slots(_sim("/state")["tray"])[0]
@@ -47,7 +48,7 @@ def _random_table(rng: random.Random, with_odd: bool) -> list[tuple[str, float, 
     spots = new_part_spots()
     placed = []
     for name, (x, y) in zip(kinds, spots):
-        x, y = x + rng.uniform(-0.006, 0.006), y + rng.uniform(-0.008, 0.008)
+        x, y = x + rng.uniform(-0.006, 0.006), y + rng.uniform(-0.005, 0.005)  # inside the dashed area
         _sim("/move", {"name": name, "x": round(x, 4), "y": round(y, 4)})
         placed.append((name, round(x, 4), round(y, 4)))
     return placed

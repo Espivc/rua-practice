@@ -72,11 +72,33 @@ SCENES = {
 BLOCKS = SCENES["blocks"]  # chosen with --scene in main()
 OK_ZONE = TABLE["ok_zone"]
 SCENE_NAME, SCENE_MARKS = "blocks", {}
-TRAY_START, TRAY_HALF, TRAY_WALL = (0.18, -0.08), 0.055, 0.025  # 11 cm square, walls under 3 cm
-# Gripper angles (rad). Measured from the SO-101 meshes: with the part held between the jaws
-# (fixed jaw face + 3 mm, 4 cm part), the moving jaw touches it at about 0.57 rad.
-JAW_STOP = 0.57  # a held part stops the jaws here, as a real part would
-CLOSE_BELOW, OPEN_ABOVE = JAW_STOP + 0.01, 0.65  # closing past this grabs; opening past this lets go
+TRAY = TABLE["tray"]  # the printed reject tray (cad/stl), from table.json
+TRAY_START, TRAY_HALF, TRAY_WALL = tuple(TRAY["xy"]), TRAY["inner"] / 2, TRAY["height"]  # TRAY_HALF: inside
+# Gripper angles (rad). JAW_STOP, where a held part stops the moving jaw, is worked out from
+# the SO-101 meshes for the part size in table.json (jaw_touch_angle, when the model is built).
+JAW_STOP = 0.4   # replaced at start-up
+CLOSE_BELOW, OPEN_ABOVE = JAW_STOP + 0.01, JAW_STOP + 0.05  # closing past this grabs; opening past this lets go
+
+
+def jaw_touch_angle(m: mujoco.MjModel, part: float, gap: float = 0.003) -> float:
+    """The gripper angle at which the moving jaw first touches a part of side `part` held
+    `gap` from the fixed jaw face, from the jaw's mesh (the real shape)."""
+    d = mujoco.MjData(m)
+    gripper, jaw = m.body("gripper_link").id, m.body("moving_jaw_so101_v1_link").id
+    angle_adr = m.joint("gripper").qposadr[0]
+    meshes = [(g, m.mesh_vert[m.mesh_vertadr[m.geom_dataid[g]]:
+                              m.mesh_vertadr[m.geom_dataid[g]] + m.mesh_vertnum[m.geom_dataid[g]]])
+              for g in range(m.ngeom) if m.geom_bodyid[g] == jaw and m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH]
+    for angle in np.arange(1.2, 0.0, -0.002):
+        d.qpos[angle_adr] = angle
+        mujoco.mj_kinematics(m, d)
+        rot = d.xmat[gripper].reshape(3, 3)
+        centre = d.site("tip").xpos + (part / 2 + gap) * rot[:, 0]
+        for g, verts in meshes:
+            local = (d.geom_xpos[g] + verts @ d.geom_xmat[g].reshape(3, 3).T - centre) @ rot
+            if np.any(np.all(np.abs(local) < part / 2, axis=1)):
+                return float(angle)
+    raise RuntimeError("the jaws never touch the part")
 GRASP_OFFSET = TABLE["grasp_offset"]  # middle of the jaws, from the fixed jaw face (the tool point)
 TOP_CAMERA = (*TABLE["camera_xy"], TABLE["camera_height"])
 FRONT_CAMERA = (0.62, -0.30, 0.40)
@@ -158,11 +180,13 @@ def build_model() -> mujoco.MjModel:
     tray = w.add_body(pos=[*TRAY_START, 0], mocap=True)
     tray.name = "tray"
     blue = [*PARTS["tray_rgb"], 1]
-    tray.add_geom(type=box, size=[TRAY_HALF, TRAY_HALF, 0.0015], pos=[0, 0, 0.0015],
+    outer = TRAY_HALF + TRAY["wall"]
+    tray.add_geom(type=box, size=[outer, outer, TRAY["floor"] / 2], pos=[0, 0, TRAY["floor"] / 2],
                   rgba=blue, contype=0, conaffinity=0)
     for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-        tray.add_geom(type=box, pos=[sx * TRAY_HALF, sy * TRAY_HALF, TRAY_WALL / 2],
-                      size=[0.002 if sx else TRAY_HALF, 0.002 if sy else TRAY_HALF, TRAY_WALL / 2],
+        mid = TRAY_HALF + TRAY["wall"] / 2  # each wall's centre line
+        tray.add_geom(type=box, pos=[sx * mid, sy * mid, TRAY_WALL / 2],
+                      size=[TRAY["wall"] / 2 if sx else outer, TRAY["wall"] / 2 if sy else outer, TRAY_WALL / 2],
                       rgba=blue, contype=0, conaffinity=0)
     tip = spec.body("gripper_frame_link")
     site = tip.add_site(size=[0.003, 0, 0], rgba=[1, 1, 0, 0])
@@ -185,6 +209,11 @@ def build_model() -> mujoco.MjModel:
 class Plant:
     def __init__(self) -> None:
         self.m = build_model()
+        global JAW_STOP, CLOSE_BELOW, OPEN_ABOVE
+        JAW_STOP = jaw_touch_angle(self.m, TABLE["block_height"])
+        CLOSE_BELOW, OPEN_ABOVE = JAW_STOP + 0.01, JAW_STOP + 0.05
+        print(f"A {TABLE['block_height'] * 1000:.0f} mm part stops the jaws at {JAW_STOP:.3f} rad "
+              f"(gripper setting {JAW_STOP / 1.5:.2f})", flush=True)
         self.d = mujoco.MjData(self.m)
         self.qadr = [self.m.joint(n).qposadr[0] for n in JOINTS]
         self.vadr = [self.m.joint(n).dofadr[0] for n in JOINTS]
@@ -231,6 +260,7 @@ class Plant:
         self._clearance_tick = 0
         self.footprint = np.zeros(4)  # the gripper's reach below part height, from the jaw middle
         self.target_gap = 1.0  # closest the open moving jaw came to the part it was going around
+        self.closest = ""      # what the gripper came closest to, and where
 
     def _gripper_points(self, moving_jaw_only: bool = False) -> np.ndarray:
         jaw = self.m.body("moving_jaw_so101_v1_link").id
@@ -251,14 +281,20 @@ class Plant:
         middle = self._jaw_middle()
         obstacles = [("tray wall", g) for g in self.tray_geoms]
         pts = self._gripper_points()
-        jaws_open = self.d.qpos[self.qadr[5]] > CLOSE_BELOW
+        # jaws held open (not in the middle of closing on the part): what the descent has to clear
+        jaws_open = self.d.qpos[self.qadr[5]] > CLOSE_BELOW and abs(self.d.qvel[self.vadr[5]]) < 0.05
         for name, g in self.part_geoms.items():
             p = self.d.mocap_pos[self.block_mocap[name]]
             if name == self.held or abs(p[0]) > 1:
                 continue
             if np.linalg.norm(p[:2] - middle[:2]) < self.PART_BEING_GRASPED:
                 if jaws_open:  # going down around the part: the open moving jaw must not touch it
-                    self.target_gap = min(self.target_gap, self._gap_to_box(self._gripper_points(True), g))
+                    jaw_pts = self._gripper_points(True)
+                    gap = self._gap_to_box(jaw_pts, g)
+                    if gap < self.target_gap:
+                        local = (jaw_pts - self.d.geom_xpos[g]) @ self.d.geom_xmat[g].reshape(3, 3)
+                        i = int(np.argmin(np.max(np.abs(local) - self.m.geom_size[g], axis=1)))
+                        self.target_gap, self.target_where = gap, [round(1000 * float(v)) for v in local[i]]
                 continue
             obstacles.append((name, g))
         low = pts[pts[:, 2] < 2 * HALF + 0.002][:, :2] - middle[:2]  # what can touch a part on the table
@@ -268,7 +304,8 @@ class Plant:
         now = set()
         for what, g in obstacles:
             gap = self._gap_to_box(pts, g)
-            self.min_clearance = min(self.min_clearance, gap)
+            if gap < self.min_clearance:
+                self.min_clearance, self.closest = gap, f"{what} near ({middle[0]:.3f}, {middle[1]:.3f}, {middle[2]:.3f})"
             if gap < 0:
                 now.add(what)
                 if what not in self.touching:
@@ -285,6 +322,7 @@ class Plant:
         self.held = None
         self.events.clear()
         self.min_clearance, self.touching, self.footprint, self.target_gap = 1.0, set(), np.zeros(4), 1.0
+        self.closest = ""
         mujoco.mj_forward(self.m, self.d)
 
     def move(self, name: str, x: float, y: float) -> None:
@@ -396,7 +434,9 @@ class Plant:
                     "tip": [round(float(v), 3) for v in self.d.site("tip").xpos],
                     "gripper": round(float(self.d.qpos[self.qadr[5]]), 3),
                     "jaw_min_clearance_mm": round(1000 * self.min_clearance, 1),
+                    "jaw_closest": self.closest,
                     "jaw_gap_to_target_mm": round(1000 * self.target_gap, 1),
+                    "jaw_gap_to_target_where_mm": getattr(self, "target_where", None),
                     "jaw_footprint_mm": {"x": [round(1000 * self.footprint[0]), round(1000 * self.footprint[2])],
                                          "y": [round(1000 * self.footprint[1]), round(1000 * self.footprint[3])]},
                     "events": list(self.events)}
@@ -469,7 +509,7 @@ def serve_http(plant: Plant, port: int) -> None:
                         plant.reset()
                     elif path == "/clearance_reset":  # start a fresh clearance and footprint measurement
                         plant.min_clearance, plant.touching, plant.footprint = 1.0, set(), np.zeros(4)
-                        plant.target_gap = 1.0
+                        plant.target_gap, plant.closest = 1.0, ""
                     elif path == "/move":
                         plant.move(body["name"], float(body["x"]), float(body["y"]))
                     else:

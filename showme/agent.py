@@ -50,7 +50,7 @@ from showme.refine import refine
 from showme.report import build_report
 from showme.skills import Robot, SkillError
 from showme.stage import stage_status
-from showme.table import TableMap, in_safe_box, ok_slots, tray_slots
+from showme.table import TableMap, in_safe_box, in_zone, ok_slots, tray_slots
 
 MAX_TURNS = 20
 CELL_TIMEOUT_S = 120
@@ -69,9 +69,9 @@ We run the block and send back what it printed, any error, and the newest photo.
 You have one object, `robo`:
 - robo.look() -> takes an overhead photo; you see it in the next message. The arm moves out
   of the way first. Returns the photo size as (width, height).
-- robo.to_table(y, x, height=0.04) -> (X, Y) in metres. Converts a point in the NEWEST photo,
+- robo.to_table(y, x, height={part_m}) -> (X, Y) in metres. Converts a point in the NEWEST photo,
   given as y, x on a 0-1000 scale (0, 0 = top-left corner of the photo), to a table position.
-  `height` is how high that point is above the table: 0.04 for the top of a 4 cm part,
+  `height` is how high that point is above the table: {part_m} for the top of a part ({part_mm} mm cubes),
   0 for a spot on the mat or the floor of a low tray.
 - robo.pick_at(X, Y) -> True if it is now holding something, False if it missed (the gripper
   closed on nothing and has reopened). Point at the CENTRE of the part's top face.
@@ -100,8 +100,8 @@ Rules:
 - After 3 misses at one spot, pick_at refuses there: ask the person or move on.
 - The mat has three areas in a row: NEW PARTS (left in the photo), OK (middle), and the
   reject tray (right). {layout}
-- Only pick parts from the NEW PARTS area: the open gripper needs about 5 cm of free space
-  beside a part, and only there is it kept clear. If a part needs moving from anywhere else,
+- Only pick parts from the NEW PARTS area: the open gripper needs several centimetres of free
+  space beside a part, and only there is it kept clear. If a part needs moving from anywhere else,
   ask the person to put it in the NEW PARTS area.
 - Never put a part on top of another: use a free spot.
 - If you are unsure what the job means, where something goes, or something unexpected is
@@ -121,10 +121,14 @@ class JobDone(Exception):
 def system_prompt(table: dict | None = None) -> str:
     """The agent's instructions, with the OK spots from table.json."""
     from showme.table import load_table
-    a, b = ok_slots(table or load_table())
+    table = table or load_table()
+    a, b = ok_slots(table)
+    part = table["block_height"]
+    spacing = 1000 * (table["tray"]["inner"] / 2 - part / 2 - 0.008) * 2  # tray_slots' spacing
     layout = (f"The OK area's two spots are ({a[0]:.3f}, {a[1]:.3f}) and ({b[0]:.3f}, {b[1]:.3f}). "
-              "In the tray, use free spots about 5 cm apart, inside its walls.")
-    return SYSTEM_PROMPT.replace("{layout}", layout)
+              f"In the tray, use free spots about {spacing:.0f} mm apart, inside its walls.")
+    return (SYSTEM_PROMPT.replace("{layout}", layout).replace("{part_m}", f"{part:g}")
+            .replace("{part_mm}", f"{part * 1000:.0f}"))
 
 
 def _xy(spot) -> str:
@@ -172,9 +176,11 @@ class Robo:
         self.log.append(f"look -> photo {self.photos_taken}")
         return self._size
 
-    def to_table(self, y, x, height=0.04):
+    def to_table(self, y, x, height=None):
         if self._map is None:
             raise RuntimeError("Call robo.look() first: positions come from the newest photo.")
+        if height is None:  # the top of one of our parts
+            height = self._robot.table["block_height"]
         X, Y = self._map.point_to_table([float(y), float(x)], float(height))
         if float(height) > 0:  # the top of a part: find its exact centre (showme/refine.py)
             X, Y, why = refine(self._rgb, self._map, X, Y, float(height))
@@ -296,7 +302,8 @@ class Robo:
         if move is None:
             self._refuse("place_at", float(X), float(Y))
             return
-        self._run(self._robot.drop_at(float(X), float(Y)))
+        gentle = in_zone(float(X), float(Y), self._robot.table["ok_zone"])  # no walls: lower it gently
+        self._run(self._robot.drop_at(float(X), float(Y), gentle=gentle))
         move["done"] = True
         self.stats["places"] += 1
         self.log.append(f"place_at({X:.3f}, {Y:.3f})")
@@ -570,7 +577,7 @@ class FakeBrain:
                 f"for attempt in range(3):\n"
                 f"    o, t = robo._fake_find('{self.colour}'), robo._fake_find('blue')\n"
                 f"    if o is None or t is None:\n        print('cannot see it'); break\n"
-                f"    pick, place = robo.to_table(*o, height=0.04), robo.to_table(*t, height=0)\n"
+                f"    pick, place = robo.to_table(*o), robo.to_table(*t, height=0)\n"
                 f"    robo.show_plan([(pick, place, '{self.colour} part')])\n"
                 f"    if robo.pick_at(*pick):\n"
                 f"        robo.place_at(*place)\n"
