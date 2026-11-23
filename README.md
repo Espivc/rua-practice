@@ -191,7 +191,8 @@ table.json           Table layout: the one source for the simulator, the code an
 print_mat.py         Makes mat_A3.pdf (and the A4 practice mat) from table.json
 video_shots.json     The demo video's shot list
 cad/                 STL files for the printed parts, made from table.json (make_stl.py)
-docs/                Hardware list and print guide; hackathon rules and resources
+docs/                Hardware list and print guide; hackathon rules and resources; Option B (Antigravity)
+.agents/, AGENTS.md  Instructions for AI coding agents (Antigravity) operating this project
 setup.sh             Once: installs the packages, saves your Gemini key, checks the setup
 go.sh                Every session: starts everything and shows a menu (simulator or real arm)
 start.sh             Starts the RUA station with a simulator, or with the real arm
