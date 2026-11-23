@@ -43,8 +43,14 @@ def _client():
 
 
 def _json_config():
+    """JSON answers. GEMINI_THINKING in .env (minimal, low, medium, high) sets how long Gemini
+    thinks first; unset keeps the model's default (high for Gemini 4). Google's own robotics
+    skills use low for finding objects, high in clutter: try low if each step feels slow."""
     from google.genai import types
-    return types.GenerateContentConfig(response_mime_type="application/json", temperature=0.0)
+    level = os.environ.get("GEMINI_THINKING", "").strip().upper()
+    thinking = types.ThinkingConfig(thinking_level=level) if level else None
+    return types.GenerateContentConfig(response_mime_type="application/json", temperature=0.0,
+                                       thinking_config=thinking)
 
 
 def _skip_model(error, model: str, tried: list[str]) -> bool:

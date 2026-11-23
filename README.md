@@ -142,15 +142,9 @@ Keep blocks and the tray inside the work zone: x 0.13 to 0.23 m, y −0.13 to 0.
 
 ## Hardware for the real arm
 
-| Part | Notes |
-| --- | --- |
-| [SO-101](https://huggingface.co/docs/lerobot/so101) follower arm | Provided at the hackathon, one per team. Driven through Hebbian's RUA station. |
-| 1080p USB webcam on a clamp or boom arm | About 62 cm above the mat, looking straight down, with the arm at the bottom of the image. |
-| Laptop webcam | For hand tracking in mirror mode. |
-| Printed A3 mat | `mat_A3.pdf`, black and white, at 100% scale. |
-| Parts, 4 cm cubes | Light and easy to grip. The OK area holds 4 side by side. |
-| Low tray, about 11 cm square | Walls under 3 cm: the arm hovers at most about 6 cm above the table. |
-| Optional: small USB or Bluetooth speaker | For the voice add-on in a noisy hall. |
+The organisers provide the SO-101 arm. We bring an overhead USB webcam on a boom stand, the printed A3 mat, and 3D-printed parts: yellow 4 cm cubes, two with a red mark (rejects), one with a blue mark (the part the robot has never seen), and a reject tray. The marks are printed with a colour change, so there are no stickers.
+
+**The full list, the STL files and how to print the colour marks: [docs/HARDWARE.md](docs/HARDWARE.md).** Rules, schedule and how we use the hackathon's resources: [docs/HACKATHON.md](docs/HACKATHON.md).
 
 ## The printed mat
 
@@ -196,6 +190,8 @@ show_sim.py          MuJoCo simulator: arm, mat, parts, tray, cameras, scene API
 table.json           Table layout: the one source for the simulator, the code and the mat
 print_mat.py         Makes mat_A3.pdf (and the A4 practice mat) from table.json
 video_shots.json     The demo video's shot list
+cad/                 STL files for the printed parts, made from table.json (make_stl.py)
+docs/                Hardware list and print guide; hackathon rules and resources
 setup.sh             Once: installs the packages, saves your Gemini key, checks the setup
 go.sh                Every session: starts everything and shows a menu (simulator or real arm)
 start.sh             Starts the RUA station with a simulator, or with the real arm

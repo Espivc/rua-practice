@@ -498,7 +498,10 @@ class ChatBrain:
         attempt = 0
         while True:
             attempt += 1
-            body = json.dumps({"model": self.model, "messages": self.messages, "temperature": 0.2}).encode()
+            request_body = {"model": self.model, "messages": self.messages, "temperature": 0.2}
+            if os.environ.get("GEMINI_THINKING"):  # how long the model thinks first; see showme/gemini.py
+                request_body["reasoning_effort"] = os.environ["GEMINI_THINKING"].strip().lower()
+            body = json.dumps(request_body).encode()
             request = urllib.request.Request(f"{self.base_url}/chat/completions", data=body, headers=headers)
             try:
                 reply = _read_reply(request, deadline_s=REPLY_DEADLINE_S)
