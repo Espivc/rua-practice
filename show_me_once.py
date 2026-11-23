@@ -15,6 +15,7 @@ Then, in another terminal tab:
   uv run python show_me_once.py calibrate-arm the arm measures where its base really stands and corrects for it
   uv run python show_me_once.py eval --runs 20  (simulator) score the agent on random tables, hands-off
   uv run python show_me_once.py vision-test --camera usb:1   no arm needed: how well Gemini finds real objects on the mat
+  uv run python show_me_once.py find-camera   which USB camera sees the mat? prints e.g. usb:1 (no arm or station needed)
   uv run python show_me_once.py doctor        check key, Gemini models, station, camera and markers (add --camera)
   uv run python show_me_once.py make-video    build the 1-minute demo video from film/ and video_shots.json
   uv run python show_me_once.py record-sim --out film/4_do.mp4 --seconds 25   record simulator footage
@@ -117,9 +118,28 @@ async def sim_demo(odd: bool, said: str = "") -> None:
     print("Judge changed the scene: " + ", ".join(f"{n} to ({x}, {y})" for n, (x, y) in judge))
 
 
+def find_camera(practice: bool) -> int:
+    """Print which USB camera sees the mat, as the last line: 'usb:N'. Exit code 1 if none does."""
+    from showme.camera import find_usb_camera
+
+    table = load_table(Path(__file__).parent / "table_a4_practice.json") if practice else load_table()
+    best, seen = find_usb_camera(table, RECORDS / "cameras")
+    if not seen:
+        print("No USB camera answered. Plug the webcam in. On a Mac, allow camera access for your terminal app\n"
+              "in System Settings > Privacy & Security > Camera, then open a new terminal and try again.")
+        return 1
+    for c in seen:
+        print(f"  usb:{c['index']}  {c['size']}  {c['markers']} of 4 mat markers  (records/cameras/camera_usb{c['index']}.jpg)")
+    if best is None:
+        print("No camera sees the mat. Put the whole printed mat in view of the overhead camera, flat, without glare.")
+        return 1
+    print(f"The overhead camera is:\nusb:{best}")
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=["calibrate", "pick-test", "mirror", "understand", "do", "agent", "sim-demo", "calibrate-arm", "eval", "vision-test", "grip-check", "make-video", "record-sim", "doctor"])
+    parser.add_argument("step", choices=["calibrate", "pick-test", "mirror", "understand", "do", "agent", "sim-demo", "calibrate-arm", "eval", "vision-test", "grip-check", "make-video", "record-sim", "doctor", "find-camera"])
     parser.add_argument("--camera", default="sim", help="'sim' (default), a RUA camera name such as 'table', or usb:N for a USB webcam read directly")
     parser.add_argument("--record", help="Show record folder name in records/ (default: the latest)")
     parser.add_argument("--fake-gemini", action="store_true",
@@ -138,7 +158,7 @@ def main() -> None:
     parser.add_argument("--approve-plans", action="store_true",
                         help="agent: wait for a person's OK on each plan before the arm moves")
     parser.add_argument("--practice-mat", action="store_true",
-                        help="vision-test, doctor: use the A4 practice mat (mat_A4_practice.pdf) instead of the A3 mat")
+                        help="vision-test, doctor, find-camera: use the A4 practice mat (mat_A4_practice.pdf) instead of the A3 mat")
     parser.add_argument("--said", default="", help='sim-demo: what the person "said" while showing, e.g. "red stickers are rejects"')
     parser.add_argument("--odd", action="store_true", help="sim-demo, sorting scene: the judge adds a part never seen before")
     args = parser.parse_args()
@@ -155,6 +175,8 @@ def main() -> None:
     elif args.step == "doctor":
         from showme.doctor import doctor
         raise SystemExit(1 if doctor(args.camera, practice=args.practice_mat) else 0)
+    elif args.step == "find-camera":
+        raise SystemExit(find_camera(args.practice_mat))
     elif args.step == "make-video":
         from showme.make_video import make_video
         make_video()

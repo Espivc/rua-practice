@@ -74,9 +74,9 @@ def _check_gemini(r: Report) -> None:
     print("Gemini")
     load_environment()
     if not (HERE / ".env").exists():
-        r.fix("no .env file", "create it with your key: see the README's quick start")
+        r.fix("no .env file", "run ./setup.sh: it asks for your Gemini key (typing is hidden) and saves it")
     if not os.environ.get("GEMINI_API_KEY"):
-        r.fix("no GEMINI_API_KEY", "save your key in .env (GEMINI_API_KEY=...)")
+        r.fix("no GEMINI_API_KEY", "run ./setup.sh key and paste your Gemini key (typing is hidden)")
         return
     r.ok("GEMINI_API_KEY is set (not shown)")
     if os.environ.get("AGENT_MODEL"):
@@ -120,7 +120,7 @@ def _check_station(r: Report) -> dict | None:
     try:
         state = json.load(urllib.request.urlopen(f"{STATION}/state", timeout=3))
     except OSError:
-        r.warn("no station running", "start one: ./start.sh sorting (simulator) or ./start.sh real 1 (real arm)")
+        r.warn("no station running", "./go.sh starts the simulator, ./go.sh real the real arm")
         return None
     arms = state.get("arms", [])
     follower = arms[0] if len(arms) == 1 else {}  # the only arm ("arm" in RUA 0.1.3, "follower" before)
@@ -152,7 +152,7 @@ def _check_camera(r: Report, camera_name: str, station_up: bool, practice: bool)
               "start it with ./start.sh real 1, or use --camera usb:1")
         return
     if camera_name == "sim" and not station_up:
-        r.warn("no simulator running", "start one: ./start.sh sorting")
+        r.warn("no simulator running", "./go.sh starts it")
         return
     try:
         jpeg = asyncio.run(_photo(camera_name))

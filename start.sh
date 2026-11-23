@@ -52,5 +52,5 @@ done
 echo "NOT READY after 40 s. Last lines of the logs:"
 tail -5 logs/station.log
 [ "$MODE" = real ] || tail -15 logs/sim.log
-[ "$MODE" = real ] && echo "Real arm: is it plugged in and powered? Ask Hebbian staff whether it is registered (rua serve --profile auto)."
+[ "$MODE" = real ] && echo "Real arm: is it plugged in and powered? Is another program using it (Antigravity, LeRobot, a second station)? Only one can hold the arm's USB port: close the other. Ask Hebbian staff whether the arm is registered (rua serve --profile auto)."
 exit 1
