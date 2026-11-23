@@ -36,8 +36,8 @@ def _photos(folder: Path, prefix: str) -> list[Path]:
 
 
 def in_ok_area(x: float, y: float, table: dict) -> bool:
-    (ox, oy), half = table["ok_zone"]["xy"], table["ok_zone"]["half"]
-    return abs(x - ox) <= half and abs(y - oy) <= half
+    from showme.table import in_zone
+    return in_zone(x, y, table["ok_zone"])
 
 
 def count_places(log: list[str], table: dict) -> tuple[int, int]:

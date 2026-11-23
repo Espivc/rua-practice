@@ -6,7 +6,7 @@ in metres from table.json's frame; heights come from table.json too.
 
     async with Robot.connect("pick test") as robot:
         await robot.pick_at(0.21, 0.04)
-        await robot.drop_at(0.18, -0.08)
+        await robot.drop_at(0.18, -0.09)
         await robot.park()
 """
 
@@ -192,13 +192,16 @@ class Robot:
             raise SkillError(f"missed: nothing in the gripper (it closed to {opening:.2f})")
         await self._tool_to(tool, hover, TRAVEL_SPEED, "lift")
 
-    async def drop_at(self, x: float, y: float, yaw: float | None = None) -> None:
+    async def drop_at(self, x: float, y: float, yaw: float | None = None, gentle: bool = False) -> None:
         """Carry the held part so its centre is over (x, y), lower it, open, lift.
-        A held part sits half a part from the fixed jaw (the moving jaw pushed it there)."""
+        A held part sits half a part from the fixed jaw (the moving jaw pushed it there).
+        gentle: lower until the part almost touches the mat before letting go (place_height),
+        for places without walls; otherwise it drops from drop_height (into the tray)."""
         self._guard(x, y)
         tool = await self.grasp_pose(x, y, offset=self.table["block_height"] / 2, yaw=yaw)
+        height = self.table["place_height"] if gentle else self.table["drop_height"]
         await self._tool_to(tool, self.table["hover_height"], TRAVEL_SPEED, f"carry over ({x:.3f}, {y:.3f})")
-        await self._tool_to(tool, self.table["drop_height"], SLOW_SPEED, "lower to drop")
+        await self._tool_to(tool, height, SLOW_SPEED, "lower to place" if gentle else "lower to drop")
         await self._check(await self.move.set_gripper(self.table["grasp_opening"]), "open gripper")
         await self._tool_to(tool, self.table["hover_height"], TRAVEL_SPEED, "lift")
 

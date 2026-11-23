@@ -46,8 +46,8 @@ Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapor
 ## Demo
 
 <p align="center">
-  <img alt="The sorting job in the simulator: the demonstration, the rule, the plan drawn on the photo, the arm sorting, the robot asking about a new part, the finished table" src="./media/readme/demo.gif" width="720px">
-  <br><sub>The sorting job in the simulator, from our draft demo video (the real arm is filmed on the day).</sub>
+  <img alt="The sorting job in the simulator: the arm shows its plan, sorts green parts, asks about the blue-marked part it has never seen, and finishes with every part sorted" src="./media/readme/demo.gif" width="720px">
+  <br><sub>The sorting job in the simulator, with the parts as we print them. The real arm is filmed on the day.</sub>
 </p>
 
 ## How it works
@@ -142,21 +142,21 @@ Keep blocks and the tray inside the work zone: x 0.13 to 0.23 m, y −0.13 to 0.
 
 ## Hardware for the real arm
 
-The organisers provide the SO-101 arm. We bring an overhead USB webcam on a boom stand, the printed A3 mat, and 3D-printed parts: yellow 4 cm cubes, two with a red mark (rejects), one with a blue mark (the part the robot has never seen), and a reject tray. The marks are printed with a colour change, so there are no stickers.
+The organisers provide the SO-101 arm. We bring an overhead USB webcam on a boom stand, the printed A3 mat, and 3D-printed parts: green 3 cm cubes, two with a red mark (rejects), one with a blue mark (the part the robot has never seen), and a blue reject tray. The mat has three areas in a row: NEW PARTS, OK and REJECT TRAY; the robot picks only from NEW PARTS, where the open gripper has room. The simulator draws the parts and the layout from the same numbers, so the pictures here match the real table. The marks are printed with a colour change, so there are no stickers.
 
-**The full list, the STL files and how to print the colour marks: [docs/HARDWARE.md](docs/HARDWARE.md).** Rules, schedule and how we use the hackathon's resources: [docs/HACKATHON.md](docs/HACKATHON.md).
+**The full list, the STL files, how to print the colour marks, and a to-scale drawing of the mat: [docs/HARDWARE.md](docs/HARDWARE.md).** Rules, schedule and how we use the hackathon's resources: [docs/HACKATHON.md](docs/HACKATHON.md).
 
 ## The printed mat
 
 <p align="center">
-  <img alt="The A3 mat: four ArUco markers, the work zone and the arm's base outline" src="./media/readme/mat.png" width="560px">
+  <img alt="The A3 mat: four ArUco markers, the work zone with the NEW PARTS and OK areas, and the arm's base outline" src="./media/readme/mat.png" width="560px">
 </p>
 
 `mat_A3.pdf` is the real-world twin of the simulator's mat: the simulator textures its table with the very same image. Print it in black and white on A3 at 100% (the bar must measure 10 cm), tape it flat and stand the arm's base on the dashed outline. The work zone and the four markers are then exactly where `table.json` says, so nothing needs measuring. The camera needs only 2 of the 4 markers, so the arm may hide some. Regenerate the mat with `uv run python print_mat.py` if `table.json` changes.
 
 **On the real arm:** `./go.sh real` does this for you. By hand, in this order: start the station with `./start.sh real` (the arm plugged in by USB), find the camera with `find-camera` (prints for example `usb:1`), then `calibrate --camera usb:1` (camera sees the 4 markers), `calibrate-arm --camera usb:1` (below) and `grip-check --camera usb:1` (measures how far the gripper closes empty and on a part, and saves the threshold that spots missed grabs). To read the camera through the RUA station instead, start it as `./start.sh real 1` and use `--camera table`, or run `./go.sh real table 1`.
 
-**Before the first real run, let the arm calibrate itself** (about 3 minutes): `uv run python show_me_once.py calibrate-arm --camera table`. Clear the work zone, put one part on the OK square when asked, and the arm picks and places it a few times while the overhead camera measures how far its base is off the printed outline. It shows the result and saves it to `table.json` (`arm_offset`) only if you confirm. Practise it in the simulator with a deliberately misplaced arm: `./start.sh sorting --arm-misplaced 0.008,-0.006`, then `uv run python show_me_once.py calibrate-arm`.
+**Before the first real run, let the arm calibrate itself** (about 3 minutes): `uv run python show_me_once.py calibrate-arm --camera table`. Clear the work zone, put one part on the OK area when asked, and the arm picks and places it a few times while the overhead camera measures how far its base is off the printed outline. It shows the result and saves it to `table.json` (`arm_offset`) only if you confirm. Practise it in the simulator with a deliberately misplaced arm: `./start.sh sorting --arm-misplaced 0.008,-0.006`, then `uv run python show_me_once.py calibrate-arm`.
 
 If your camera height differs from 62 cm, put it in `table.json` (`camera_height`).
 
@@ -191,7 +191,8 @@ table.json           Table layout: the one source for the simulator, the code an
 print_mat.py         Makes mat_A3.pdf (and the A4 practice mat) from table.json
 video_shots.json     The demo video's shot list
 cad/                 STL files for the printed parts, made from table.json (make_stl.py)
-docs/                Hardware list and print guide; hackathon rules and resources; Option B (Antigravity)
+docs/                Hardware list and print guide (with a to-scale drawing); hackathon rules and resources; Option B (Antigravity)
+media/readme/        README pictures; make_media.py re-takes them from a simulator run
 .agents/, AGENTS.md  Instructions for AI coding agents (Antigravity) operating this project
 setup.sh             Once: installs the packages, saves your Gemini key, checks the setup
 go.sh                Every session: starts everything and shows a menu (simulator or real arm)
@@ -206,7 +207,7 @@ sim.py, press_test.py  An earlier practice task: pressing buttons on a pump pane
 - **Small reach pointing down.** The SO-101 can only hover about 6 cm above the table, between 13 and 23 cm in front of its base. That sets the work zone and the tray height.
 - **Simplified grasping in the simulator.** A block sticks to the jaws when they close around it. Real printed cubes can slip, so the real arm still needs the grip check.
 - **2D understanding.** Gemini reasons from a top-down photo; heights come from `table.json`, not from depth sensing.
-- **One part size per job** for now: grip height, jaw opening and the camera's height correction all assume 4 cm parts (`table.json`).
+- **One part size per job** for now: grip height, jaw opening and the camera's height correction all come from one part size in `table.json` (3 cm).
 
 ## Where we're heading
 

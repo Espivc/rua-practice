@@ -5,7 +5,7 @@ Closed on nothing, it shuts all the way; closed on a part, the part stops it par
 threshold between the two depends on the arm, so this measures both:
 
   1. the gripper closes in the air: the "empty" reading
-  2. a person puts one part on the OK square (the simulator does it by itself); the camera
+  2. a person puts one part on the OK area (the simulator does it by itself); the camera
      finds it, the arm closes on it: the "holding" reading
   3. grip_empty_below = halfway between the two, saved to table.json after you confirm
 
@@ -55,7 +55,7 @@ async def grip_check(camera_name: str = "sim", assume_yes: bool = False) -> None
         if sim:
             _sim("/move", {"name": names[0], "x": ok[0] + 0.003, "y": ok[1] - 0.002})  # a hand is never exact
         else:
-            input("Put ONE part in the middle of the OK square, then press Enter...")
+            input("Put ONE part in the middle of the OK area, then press Enter...")
         x, y = find_part(clear, await camera.rgb(), tm, table, near=tuple(ok))
         print(f"Part seen at ({x:.3f}, {y:.3f}); closing on it")
 
@@ -74,7 +74,7 @@ async def grip_check(camera_name: str = "sim", assume_yes: bool = False) -> None
 
     if holding - empty < MIN_GAP:
         raise SystemExit(f"Empty ({empty:.3f}) and holding ({holding:.3f}) are too close to tell apart. Did the "
-                         "jaws close around the part? Check the part was on the OK square, then run it again.")
+                         "jaws close around the part? Check the part was on the OK area, then run it again.")
     threshold = round((empty + holding) / 2, 3)
     print(f"\ngrip_empty_below: was {table['grip_empty_below']}, suggested {threshold} (halfway).")
     if assume_yes or input("Save it to table.json? [y/N] ").strip().lower() == "y":

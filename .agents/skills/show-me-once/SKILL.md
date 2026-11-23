@@ -41,7 +41,7 @@ Run from the repository root. All are non-interactive unless marked.
 | Find the overhead camera | `uv run python show_me_once.py find-camera` (last line is e.g. `usb:1`) |
 | Check the camera sees the mat | `uv run python show_me_once.py calibrate --camera <CAM>` |
 | Measure where the arm stands (real arm, once per setup) | `uv run python show_me_once.py calibrate-arm --camera <CAM>` (asks the person to confirm) |
-| Grip check (real arm, once per setup, one part on the OK square) | `uv run python show_me_once.py grip-check --camera <CAM>` (asks the person to confirm) |
+| Grip check (real arm, once per setup, one part on the OK area) | `uv run python show_me_once.py grip-check --camera <CAM>` (asks the person to confirm) |
 | Teach: recorded demo (simulator only) | `uv run python show_me_once.py sim-demo --odd --said "red marks are rejects"` |
 | Teach by phone video | `uv run python show_me_once.py understand --video <file.mp4>` |
 | Teach by hand (**a person must do this**) | `uv run python show_me_once.py mirror --camera <CAM>`, person opens http://127.0.0.1:8810/hand; Ctrl+C after they press Stop show |

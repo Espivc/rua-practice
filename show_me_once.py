@@ -35,7 +35,14 @@ from PIL import Image, ImageDraw
 
 from showme.camera import OverheadCamera
 from showme.skills import Robot
-from showme.table import TableMap, load_table, marker_corners, ok_slots, tray_slots
+from showme.table import (
+    TableMap,
+    load_table,
+    marker_corners,
+    new_part_spots,
+    ok_slots,
+    tray_slots,
+)
 
 RECORDS = Path(__file__).resolve().parent / "records"
 
@@ -94,7 +101,8 @@ async def sim_demo(odd: bool, said: str = "") -> None:
         if s.get("scene") == "sorting":
             ok, tray = ok_slots(robot.table)[0], tray_slots(s["tray"], robot.table)[0]
             moves = [("good1", ok), ("reject1", tray)]
-            judge = [("reject2", (0.145, 0.012)), ("odd" if odd else "good2", (0.2, 0.012))]
+            spots = new_part_spots(robot.table)
+            judge = [("reject2", spots[0]), ("odd" if odd else "good2", spots[1])]
         else:
             moves = [("purple", s["tray"]["xy"])]
             judge = [("purple", (0.15, 0.06)), ("tray", (0.17, -0.06))]

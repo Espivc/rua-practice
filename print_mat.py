@@ -14,7 +14,7 @@ from pathlib import Path
 import cv2
 from PIL import Image, ImageDraw, ImageFont
 
-from showme.table import aruco_dictionary, load_table
+from showme.table import aruco_dictionary, load_table, zone_half
 
 HERE = Path(__file__).resolve().parent
 PRACTICE_TABLE = HERE / "table_a4_practice.json"
@@ -59,12 +59,41 @@ def render_mat(dpi: int = DPI, table: dict | None = None) -> Image.Image:
            else "The arm can only reach 13-23 cm in front of its base when pointing down",
            fill=QUIET, font=small)
 
-    # OK square: where good parts go in the sorting job
+    # OK area: where good parts go in the sorting job
     ok = table["ok_zone"]
-    o0 = at(ok["xy"][0] + ok["half"], ok["xy"][1] + ok["half"])
-    o1 = at(ok["xy"][0] - ok["half"], ok["xy"][1] - ok["half"])
+    hx, hy = zone_half(ok)
+    o0 = at(ok["xy"][0] + hx, ok["xy"][1] + hy)
+    o1 = at(ok["xy"][0] - hx, ok["xy"][1] - hy)
     d.rectangle([o0, o1], fill="white", outline=INK, width=mm(1.0))
     d.text(((o0[0] + o1[0]) / 2, (o0[1] + o1[1]) / 2), "OK", fill=INK, font=big, anchor="mm")
+
+    # new parts: where parts are put down for the robot to pick (dashed: nothing ends up here)
+    if "new_zone" in table:
+        nz = table["new_zone"]
+        hx, hy = zone_half(nz)
+        (a, b), (c, e) = at(nz["xy"][0] + hx, nz["xy"][1] + hy), at(nz["xy"][0] - hx, nz["xy"][1] - hy)
+        dash, gap = mm(3), mm(2)
+        for x in range(round(a), round(c), dash + gap):
+            d.line([(x, b), (min(x + dash, c), b)], fill=INK, width=mm(0.6))
+            d.line([(x, e), (min(x + dash, c), e)], fill=INK, width=mm(0.6))
+        for y in range(round(b), round(e), dash + gap):
+            d.line([(a, y), (a, min(y + dash, e))], fill=INK, width=mm(0.6))
+            d.line([(c, y), (c, min(y + dash, e))], fill=INK, width=mm(0.6))
+        d.text(((a + c) / 2, (b + e) / 2), "NEW PARTS", fill=QUIET, font=font, anchor="mm")
+
+    # the reject tray's place: put the tray on this outline
+    if "tray" in table:
+        tr = table["tray"]
+        half = tr["inner"] / 2 + tr["wall"]
+        (a, b), (c, e) = at(tr["xy"][0] + half, tr["xy"][1] + half), at(tr["xy"][0] - half, tr["xy"][1] - half)
+        dash, gap = mm(3), mm(2)
+        for x in range(round(a), round(c), dash + gap):
+            d.line([(x, b), (min(x + dash, c), b)], fill=INK, width=mm(0.6))
+            d.line([(x, e), (min(x + dash, c), e)], fill=INK, width=mm(0.6))
+        for y in range(round(b), round(e), dash + gap):
+            d.line([(a, y), (a, min(y + dash, e))], fill=INK, width=mm(0.6))
+            d.line([(c, y), (c, min(y + dash, e))], fill=INK, width=mm(0.6))
+        d.text(((a + c) / 2, (b + e) / 2), "REJECT TRAY", fill=QUIET, font=font, anchor="mm")
 
     if not practice:
         _draw_base(d, at, mm, mat, font)

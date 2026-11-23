@@ -81,7 +81,7 @@ def _fake_objects(tm: TableMap, table: dict) -> dict:
 def _measure(obj: dict, tm: TableMap, table: dict, rgb: np.ndarray) -> dict:
     """Gemini's answer for one object -> table position, size and what the arm can do."""
     guess = obj.get("height_cm")
-    height = min(max(float(guess), 0.0) / 100, MAX_GUESS_HEIGHT_M) if isinstance(guess, (int, float)) else 0.04
+    height = min(max(float(guess), 0.0) / 100, MAX_GUESS_HEIGHT_M) if isinstance(guess, (int, float)) else load_table()["block_height"]
     x, y = tm.point_to_table(obj["top"], height)
     fx, fy, refined = refine(rgb, tm, x, y, height)
     ymin, xmin, ymax, xmax = obj["box"]

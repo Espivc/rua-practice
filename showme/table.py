@@ -119,10 +119,35 @@ def square_slots(xy, half: float, part: float, margin: float) -> list[tuple[floa
             (round(x + d, 4), round(y + d, 4)), (round(x + d, 4), round(y - d, 4))]
 
 
+def zone_half(zone: dict) -> tuple[float, float]:
+    """An area's half size (x, y): "half" is one number for a square, or [x, y]."""
+    half = zone["half"]
+    return (half, half) if isinstance(half, (int, float)) else (half[0], half[1])
+
+
+def in_zone(x: float, y: float, zone: dict) -> bool:
+    hx, hy = zone_half(zone)
+    return abs(x - zone["xy"][0]) <= hx and abs(y - zone["xy"][1]) <= hy
+
+
+def row_slots(zone: dict, part: float, margin: float = 0.0025) -> list[tuple[float, float]]:
+    """Two spots side by side along x in a two-part area, each holding one part."""
+    (x, y), (hx, _) = zone["xy"], zone_half(zone)
+    d = hx - part / 2 - margin
+    return [(round(x - d, 4), round(y, 4)), (round(x + d, 4), round(y, 4))]
+
+
 def ok_slots(table: dict | None = None) -> list[tuple[float, float]]:
-    """Four spots in the OK area."""
+    """The two spots in the OK area."""
     table = table or load_table()
-    return square_slots(table["ok_zone"]["xy"], table["ok_zone"]["half"], table["block_height"], 0.0025)
+    return row_slots(table["ok_zone"], table["block_height"])
+
+
+def new_part_spots(table: dict | None = None) -> list[tuple[float, float]]:
+    """Where new parts are put down for the robot to pick: the only place it picks from, so the
+    open jaws have room (see _zones_note in table.json)."""
+    table = table or load_table()
+    return row_slots(table["new_zone"], table["block_height"], margin=0.0)
 
 
 TRAY_WALL_MARGIN = 0.008  # keep parts this far inside the tray's walls (drops land within a few mm)
