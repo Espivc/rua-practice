@@ -33,7 +33,7 @@ Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapor
 
 🖥️ **A big-screen view for the room.** http://127.0.0.1:8811/stage shows the run in everyday words: the job as taught, what it's doing now, a step timeline, live counters, the plan picture, and the robot's question as a big banner with an answer box. The agent page (`/agent`) keeps the code view for the team.
 
-📋 **Hands over a shift report.** When the job ends, a one-page report: parts to the OK area and elsewhere, misses, the questions it asked and the answers, time taken, the table before and after, and every plan it showed. It opens from the agent page and is saved as `report.html`.
+📋 **Hands over a shift report, with two independent checks.** When the job ends, a one-page report: parts to the OK area and elsewhere, misses, the questions it asked and the answers, time taken, the table before and after, and every plan it showed. Our code counts where every part went; separately, Gemini looks at a fresh photo of the table and says whether the job is done. The report shows both and flags it when they disagree. It opens from the agent page and is saved as `report.html`.
 
 🙋 **Asks when unsure.** A part it has never seen? It asks *"can you show me?"*, by voice or on screen, and follows the answer.
 
@@ -57,7 +57,7 @@ Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapor
 </p>
 
 1. **Show.** The browser tracks your hand with MediaPipe and streams it to the arm through RUA about 10 times a second; each pinch is logged with where it happened, with an overhead photo before and after. Or film the job on a phone and Gemini watches the clip.
-2. **Understand.** Gemini 4 Carbon gets the demonstration (before and after photos with every grab and drop marked, or the video) and writes the rule.
+2. **Understand.** Gemini 4 Carbon gets the demonstration: before and after photos with every grab and drop marked, plus a close-up of each grabbed part; or the video. For a video it watches at 5 frames a second in agentic mode, with sharp stills from the moments the hand paused (usually a grab or a put-down). It lists every move with its time first, then writes the rule, then checks that the rule explains every move, and rewrites it if not.
 3. **Plan.** The agent takes an overhead photo; Gemini 4 Hydrogen points at the parts, OpenCV finds each part's exact centre around that point (the mat is printed in greys, so parts stand out), and the mat's four ArUco markers turn pixels into table positions, with a correction for each part's height. The plan is drawn on the photo and shown before anything moves.
 4. **Do and check.** RUA picks with the gripper pointing straight down and places each part in a free spot, with a grip check after every close and a photo after every placement. Anything new or unclear, the agent asks the person.
 
@@ -70,6 +70,7 @@ Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapor
 | Do the job | Gemini 4 Hydrogen writes each step as a short Python cell | Every move: reach checks, pose previews, the lease, the gripper |
 | Show the plan before moving | Gemini 4 Hydrogen lists every pick and place | |
 | Check its own work and ask when unsure | Gemini 4 Hydrogen | Grip check after every close |
+| Second opinion when the job ends | Gemini 4 Carbon looks at the final photo | Parks the arm out of view |
 
 If an API key can't use Hydrogen or Carbon, the code falls back to Gemini 4 Argon by itself (`showme/models.py`).
 
@@ -185,6 +186,8 @@ showme/
   vision_test.py     No arm needed: how well Gemini finds real objects on the mat
   bench.py           Hands-off test bench: the agent on random tables in the simulator
   report.py          The shift report at the end of each job
+  final_check.py     Gemini's own check of the final photo, shown next to our count
+  keyframes.py       Sharp stills from a teaching video, where the hand pauses
   stage.py, stage.html  The big-screen view: the run in everyday words
   make_video.py      The 1-minute demo video from a folder of clips
   refine.py          Gemini says what, OpenCV finds exactly where: a part's centre to the millimetre
@@ -229,6 +232,7 @@ sim.py, press_test.py  An earlier practice task: pressing buttons on a pump pane
 - **Gemini returns 403:** Google rejects API keys with no restriction. In AI Studio, add an API restriction to the key (Generative Language API).
 - **"Only one program can move the arm at a time":** stop the other command with Ctrl+C, wait a few seconds, try again.
 - **Something stuck:** run `./start.sh show` again; it restarts the station and the simulator.
+- **"No simulator connected" or "Unknown arm" after updating RUA:** RUA 0.1.3 renamed the simulator profile (`so101-sim`, was `so101-socket`) and the arm (`arm`, was `follower`). `git pull` first: the code now reads both from the station.
 - **Found a problem or have an idea?** Open an [issue](https://github.com/Espivc/rua-practice/issues/new/choose) and pick **Something went wrong** or **Idea or feedback**: the form asks for everything needed. Never paste keys or passwords.
 
 ## Acknowledgements
@@ -236,5 +240,6 @@ sim.py, press_test.py  An earlier practice task: pressing buttons on a pump pane
 - [Hebbian Robotics](https://github.com/Hebbian-Robotics/rua) for the RUA SDK, and Google DeepMind for Gemini.
 - [LeRobot](https://huggingface.co/docs/lerobot/so101) for the SO-101 arm.
 - [PyRUA-Lean](https://github.com/DAGroup-PKU/PyRUA-Lean) (DAGroup-PKU, Apache-2.0) for the agent design: the model writes Python cells against a robot library instead of one tool call per move.
+- [Microsoft's GPT-4V robot manipulation prompts](https://github.com/microsoft/GPT4Vision-Robot-Manipulation-Prompts) (MIT) for describing each demonstrated move before writing the rule; [MOTIQ](https://github.com/sirwinstontea/MOTIQ) for the idea of picking video stills by motion; the success detector in [Google DeepMind's Gemini Robotics SDK](https://github.com/google-deepmind/gemini-robotics-sdk) (Apache-2.0) for the guided questions in the final check; [Ekumen's GeminiRobotics-SO101](https://github.com/Ekumen-OS/GeminiRobotics-SO101) (Apache-2.0) for a reference on Gemini with the SO-101. The code here is our own.
 - [goof-e](https://github.com/pjoshi30/goof-e), an open-source SO-101 desk robot, for the idea of a printed ArUco mat and practical lessons on real-arm calibration and gripping.
 - [MediaPipe](https://ai.google.dev/edge/mediapipe) for hand tracking, and [MuJoCo](https://mujoco.org) for simulation.

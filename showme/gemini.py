@@ -101,11 +101,15 @@ async def ask(prompt: str, images: list[bytes], role: str = models.FAST) -> dict
 UNDERSTAND_PROMPT = """You are watching a person teach a robot arm by demonstration.
 Image 1 is an overhead photo of the table BEFORE. Circle 1 marks where the robot's gripper
 grabbed something; circle 2 marks where it let go. Image 2 is the same table AFTER.
-Work out the task so it can be repeated even if objects are moved around later.{said}
+{closeup}Work out the task so it can be repeated even if objects are moved around later.{said}
 Answer only JSON:
 {{"task": "<one short instruction, like 'Put the purple block in the blue tray'>",
  "object": "<short visual description of the object that was moved>",
  "target": "<short visual description of where it was put (an object or a place)>"}}"""
+
+CLOSEUP_LINES = """Image 3 is a close-up from image 1: the grabbed part is the one inside the orange ring. Look at its
+colour, shape and any sticker or mark, so the robot can find parts like it later.
+"""
 
 POINT_PROMPT = """Overhead photo of a robot work table. Ignore the robot arm, the printed paper mat
 and its black square markers, lines and text. Find:
@@ -211,6 +215,31 @@ def _mark(jpeg: bytes, points: list[tuple[float, float, str]]) -> bytes:
     return buf.getvalue()
 
 
+CLOSEUP_SIDE = 0.13   # close-up crop size, as a share of the photo width (about two parts wide)
+CLOSEUP_WIDTH = 384
+
+
+def closeup(jpeg: bytes, u: float, v: float, label: str = "") -> bytes:
+    """A close-up around one pixel of a photo, enlarged, with an orange ring around that spot
+    (so a neighbouring part in the crop is not mistaken for the grabbed one)."""
+    img = Image.open(io.BytesIO(jpeg)).convert("RGB")
+    half = img.width * CLOSEUP_SIDE / 2
+    box = (max(0, round(u - half)), max(0, round(v - half)),
+           min(img.width, round(u + half)), min(img.height, round(v + half)))
+    crop = img.crop(box)
+    scale = CLOSEUP_WIDTH / max(1, crop.width)
+    crop = crop.resize((CLOSEUP_WIDTH, max(1, round(crop.height * scale))))
+    draw = ImageDraw.Draw(crop)
+    cu, cv, r = (u - box[0]) * scale, (v - box[1]) * scale, CLOSEUP_WIDTH * 0.24
+    draw.ellipse([cu - r, cv - r, cu + r, cv + r], outline=(255, 140, 0), width=4)
+    if label:
+        draw.text((8, 6), label, fill=(255, 140, 0), font=ImageFont.load_default(size=26),
+                  stroke_width=2, stroke_fill=(0, 0, 0))
+    buf = io.BytesIO()
+    crop.save(buf, "JPEG", quality=92)
+    return buf.getvalue()
+
+
 # -- the two steps -------------------------------------------------------------------
 async def understand(record: Path, camera_name: str = "sim", fake: bool = False) -> dict:
     before, after = (record / "before.jpg").read_bytes(), (record / "after.jpg").read_bytes()
@@ -222,8 +251,12 @@ async def understand(record: Path, camera_name: str = "sim", fake: bool = False)
     (record / "before_marked.jpg").write_bytes(marked)
     explained = (f'\nWhile showing, the person explained out loud: "{said}". Their words are the strongest '
                  "clue to the rule: use them.") if said else ""
-    task = fake_understand(before, events) if fake else await ask(UNDERSTAND_PROMPT.format(said=explained),
-                                                                 [marked, after], models.DEEP)
+    images = [marked, after]
+    if "pixel_in_before" in events[0]:
+        images.append(closeup(before, *events[0]["pixel_in_before"]))
+        (record / "grabbed_closeup.jpg").write_bytes(images[-1])
+    prompt = UNDERSTAND_PROMPT.format(said=explained, closeup=CLOSEUP_LINES if len(images) == 3 else "")
+    task = fake_understand(before, events) if fake else await ask(prompt, images, models.DEEP)
     if said:
         task["said"] = said
     (record / "task.json").write_text(json.dumps(task, indent=2))
@@ -276,47 +309,152 @@ async def repeat(record: Path, camera_name: str = "sim", fake: bool = False) -> 
 
 
 # -- teaching by video ------------------------------------------------------------------
-VIDEO_PROMPT = """This short video shows a person doing a job at a robot work table with their
-own hands, for example sorting parts. Work out the RULE behind what they did, so that a robot
-can apply it to new parts later, even when things are in different places.
-Listen too: if the person explains out loud while they work ("red stickers are rejects"), their
-words are the strongest clue to the rule. Use them, and say what you heard.
+# How Gemini watches: VIDEO_FPS frames a second (the default is 1, which skips most of a quick
+# grab), agentic video processing where the model supports it, high media resolution, plus sharp
+# stills from the moments the hand paused (showme/keyframes.py). The prompt asks for the moves
+# first, with times, then the rule, then a check that the rule explains every move: the order
+# stops it guessing a rule before it has looked.
+VIDEO_FPS = 5.0
+VIDEO_FRAME_BUDGET = 300      # frames per clip; longer clips get a lower fps
+
+VIDEO_PROMPT = """The video shows a person doing a job at a robot work table with their own hands,
+for example sorting parts. After the video come sharp stills from the moments their hand paused
+(usually a grab or a put-down), each with its time.
+Listen too: if the person explains out loud ("red stickers are rejects"), their words are the
+strongest clue to the rule.
+
+Work in this order:
+1. MOVES: list every move they made, in order, with the time (M:SS). Each move is one grab and
+   one put-down. Describe the part closely enough to tell it apart from the others (colour,
+   shape, stickers, marks) and say where it came from and where it went.
+2. RULE: the rule behind the moves, so a robot can apply it to new parts later even when things
+   are in different places: which parts go where, and how to tell them apart.
+3. CHECK: go through your moves one by one: does your rule send that part where the person put
+   it? If any move does not fit, fix the rule, or say what is unclear.
+
 Answer only JSON:
-{"task": "<one short instruction>",
- "rule": "<the rule in one or two sentences: which objects go where, and how to tell them apart>",
- "heard": "<what the person said that matters, or empty if they said nothing>",
- "object": "<what gets moved>", "target": "<where things go>"}"""
+{"moves": [{"t": "M:SS", "part": "<the part>", "from": "<where it was>", "to": "<where it went>"}],
+ "rule": "<the rule in one or two sentences>",
+ "task": "<one short instruction>",
+ "heard": "<what the person said that matters, or empty>",
+ "object": "<what gets moved>", "target": "<where things go>",
+ "fits_all_moves": true or false,
+ "unclear": "<anything the robot should ask a person about, or empty>"}"""
+
+REVISE_PROMPT = """A person showed a robot a sorting job. These are the moves they made:
+{moves}
+{heard}A first reading gave this rule: "{rule}", but it does not explain every move ({unclear}).
+Write the simplest rule that sends EVERY part above where the person put it. If no simple rule
+fits, keep the best one and say what a person should be asked.
+Answer only JSON: {{"rule": "<rule>", "task": "<one short instruction>", "fits_all_moves": true or false,
+"unclear": "<what to ask, or empty>"}}"""
+
+
+def _video_part(uploaded, fps: float, agentic: bool):
+    from google.genai import types
+
+    return types.Part(file_data=types.FileData(file_uri=uploaded.uri, mime_type=uploaded.mime_type),
+                      video_metadata=types.VideoMetadata(fps=fps),
+                      media_processing=types.MediaProcessing.AGENTIC if agentic else None)
+
+
+def video_contents(uploaded, picked: list[tuple[float, bytes]], fps: float, agentic: bool) -> list:
+    """What Gemini gets: the video, the stills with their times, and the prompt last."""
+    from google.genai import types
+
+    from showme.keyframes import mmss
+    contents = [_video_part(uploaded, fps, agentic)]
+    for t, jpeg in picked:
+        contents += [f"Still at {mmss(t)}:", types.Part.from_bytes(data=jpeg, mime_type="image/jpeg")]
+    return [*contents, VIDEO_PROMPT]
+
+
+def _video_config():
+    from google.genai import types
+
+    return types.GenerateContentConfig(response_mime_type="application/json", temperature=0.0,
+                                       media_resolution=types.MediaResolution.MEDIA_RESOLUTION_HIGH)
+
+
+def _watch(client, uploaded, picked, fps: float) -> dict:
+    """One watch of the video. Tries agentic video processing first; if the API turns that
+    down for this model, watches again the standard way."""
+    from google.genai import errors
+
+    agentic = [True]
+
+    def generate(model):
+        try:
+            return client.models.generate_content(model=model, config=_video_config(),
+                                                  contents=video_contents(uploaded, picked, fps, agentic[0]))
+        except errors.APIError as error:
+            if not agentic[0] or error.code != 400 or models.is_model_unavailable(error.code, str(error.message)):
+                raise
+            print(f"[gemini] {model} would not do agentic video ({str(error.message)[:80]}); watching normally",
+                  flush=True)
+            agentic[0] = False
+            return client.models.generate_content(model=model, config=_video_config(),
+                                                  contents=video_contents(uploaded, picked, fps, False))
+
+    return json.loads(_call(models.DEEP, generate, "watched the video").text)
+
+
+def check_rule(client, task: dict) -> dict:
+    """If Gemini's own check says the rule doesn't explain every move, ask once more with the
+    move list alone, and keep the better rule."""
+    if task.get("fits_all_moves", True) or not task.get("moves"):
+        return task
+    moves = "\n".join(f"- {m.get('t', '')}: {m.get('part', '')} from {m.get('from', '')} to {m.get('to', '')}"
+                       for m in task["moves"])
+    heard = f'While working they said: "{task["heard"]}"\n' if task.get("heard") else ""
+    prompt = REVISE_PROMPT.format(moves=moves, heard=heard, rule=task.get("rule", ""),
+                                  unclear=task.get("unclear") or "some moves don't fit")
+    revised = json.loads(_call(models.DEEP, lambda model: client.models.generate_content(
+        model=model, contents=[prompt], config=_json_config()), "rechecked the rule").text)
+    print(f"Rule rechecked against every move: {revised.get('rule')}", flush=True)
+    return {**task, **{k: revised[k] for k in ("rule", "task", "fits_all_moves", "unclear") if k in revised},
+            "first_rule": task.get("rule", "")}
 
 
 def understand_video(video: Path, records: Path) -> Path:
     """Gemini watches a phone clip of the job and writes the rule. Makes a new record folder
-    the agent can use (task.json with the rule, plus three frames from the clip)."""
-    import cv2
+    the agent can use (task.json with the moves and the rule, plus the stills)."""
+    from showme import keyframes
+
     client = _client()
-    print(f"Uploading {video.name} to Gemini...", flush=True)
+    seconds = keyframes.clip_seconds(video)
+    if seconds > 90:
+        print(f"The clip is {seconds:.0f} s long; under a minute works best.", flush=True)
+    fps = min(VIDEO_FPS, VIDEO_FRAME_BUDGET / seconds) if seconds else VIDEO_FPS
+    picked = keyframes.stills(video)
+    print(f"Uploading {video.name} to Gemini ({seconds:.0f} s, watched at {fps:.1f} frames a second, "
+          f"{len(picked)} stills)...", flush=True)
     uploaded = client.files.upload(file=str(video))
     while uploaded.state and uploaded.state.name == "PROCESSING":
         time.sleep(2)
         uploaded = client.files.get(name=uploaded.name)
     if uploaded.state and uploaded.state.name == "FAILED":
         raise SystemExit("Gemini could not process the video. Try a shorter clip (under a minute), MP4.")
-    response = _call(models.DEEP, lambda model: client.models.generate_content(
-        model=model, contents=[uploaded, VIDEO_PROMPT], config=_json_config()), "watched the video")
-    task = json.loads(response.text)
+    task = check_rule(client, _watch(client, uploaded, picked, fps))
+    return save_video_task(task, picked, video, records)
+
+
+def save_video_task(task: dict, picked: list[tuple[float, bytes]], video: Path, records: Path) -> Path:
+    from showme.keyframes import mmss
+
     folder = records / f"video-{time.strftime('%H%M%S')}"
     folder.mkdir(parents=True)
     task["source_video"] = video.name
+    task["still_times"] = [mmss(t) for t, _ in picked]
     (folder / "task.json").write_text(json.dumps(task, indent=2))
-    clip = cv2.VideoCapture(str(video))
-    frames = int(clip.get(cv2.CAP_PROP_FRAME_COUNT)) or 1
-    for i, at in enumerate((0.05, 0.5, 0.95), start=1):  # start, middle, end, for the agent to see
-        clip.set(cv2.CAP_PROP_POS_FRAMES, int(frames * at))
-        ok, frame = clip.read()
-        if ok:
-            cv2.imwrite(str(folder / f"frame_{i}.jpg"), cv2.resize(frame, (640, int(640 * frame.shape[0] / frame.shape[1]))))
-    clip.release()
+    for i, (_, jpeg) in enumerate(picked, start=1):  # the agent sees these too
+        (folder / f"frame_{i}.jpg").write_bytes(jpeg)
     (records / "latest.txt").write_text(folder.name)
+    for m in task.get("moves", []):
+        print(f"  {m.get('t', '')}  {m.get('part', '')}: {m.get('from', '')} -> {m.get('to', '')}")
     heard = f"\nHeard: {task['heard']}" if task.get("heard") else ""
-    print(f"Task: {task['task']}\nRule: {task['rule']}{heard}\nSaved as records/{folder.name}; now run the agent.")
+    fits = "" if task.get("fits_all_moves", True) else "\nThe rule does not explain every move."
+    unclear = f"\nUnclear, the robot will ask: {task['unclear']}" if task.get("unclear") else ""
+    print(f"Task: {task['task']}\nRule: {task['rule']}{heard}{fits}{unclear}\n"
+          f"Saved as records/{folder.name}; now run the agent.")
     return folder
-

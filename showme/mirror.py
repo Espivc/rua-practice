@@ -22,7 +22,7 @@ from pathlib import Path
 from hebbian_rua.client.contract.station_api import ArmMode, StationStreamJointsCommand
 
 from showme.camera import OverheadCamera
-from showme.skills import ARM, Robot, SkillError
+from showme.skills import Robot, SkillError
 from showme.table import TableMap
 
 RECORDS = Path(__file__).resolve().parent.parent / "records"
@@ -93,7 +93,7 @@ class Mirror:
         cmd = StationStreamJointsCommand(joints=await self.joints_for(x, y), max_joint_speed=STREAM_SPEED,
                                          gripper_opening=0.0 if self.holding else 1.0,
                                          stream_command_id=self.stream_id)
-        answer = await self.robot.lease.send(ARM, cmd)
+        answer = await self.robot.lease.send(self.robot.arm_name, cmd)
         if type(answer).__name__ != "CommandAccepted":
             self.stream_id = None  # the stream ended (or was refused): the next goal starts a new one
             return
