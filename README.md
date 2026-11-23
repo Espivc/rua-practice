@@ -142,21 +142,21 @@ Keep blocks and the tray inside the work zone: x 0.13 to 0.23 m, y −0.13 to 0.
 
 ## Hardware for the real arm
 
-The organisers provide the SO-101 arm. We bring an overhead USB webcam on a boom stand, the printed A3 mat, and 3D-printed parts: green 4 cm cubes, two with a red mark (rejects), one with a blue mark (the part the robot has never seen), and a blue reject tray. The simulator draws the parts from the same numbers, so the pictures here match the real table. The marks are printed with a colour change, so there are no stickers.
+The organisers provide the SO-101 arm. We bring an overhead USB webcam on a boom stand, the printed A3 mat, and 3D-printed parts: green 4 cm cubes, two with a red mark (rejects), one with a blue mark (the part the robot has never seen), and a blue reject tray. The mat has three areas in a row: new parts, OK, and the tray; the robot picks only from the new-parts area, where the open gripper has room. The simulator draws the parts and the layout from the same numbers, so the pictures here match the real table. The marks are printed with a colour change, so there are no stickers.
 
 **The full list, the STL files, how to print the colour marks, and a to-scale drawing of the mat: [docs/HARDWARE.md](docs/HARDWARE.md).** Rules, schedule and how we use the hackathon's resources: [docs/HACKATHON.md](docs/HACKATHON.md).
 
 ## The printed mat
 
 <p align="center">
-  <img alt="The A3 mat: four ArUco markers, the work zone and the arm's base outline" src="./media/readme/mat.png" width="560px">
+  <img alt="The A3 mat: four ArUco markers, the work zone with the NEW PARTS and OK areas, and the arm's base outline" src="./media/readme/mat.png" width="560px">
 </p>
 
 `mat_A3.pdf` is the real-world twin of the simulator's mat: the simulator textures its table with the very same image. Print it in black and white on A3 at 100% (the bar must measure 10 cm), tape it flat and stand the arm's base on the dashed outline. The work zone and the four markers are then exactly where `table.json` says, so nothing needs measuring. The camera needs only 2 of the 4 markers, so the arm may hide some. Regenerate the mat with `uv run python print_mat.py` if `table.json` changes.
 
 **On the real arm:** `./go.sh real` does this for you. By hand, in this order: start the station with `./start.sh real` (the arm plugged in by USB), find the camera with `find-camera` (prints for example `usb:1`), then `calibrate --camera usb:1` (camera sees the 4 markers), `calibrate-arm --camera usb:1` (below) and `grip-check --camera usb:1` (measures how far the gripper closes empty and on a part, and saves the threshold that spots missed grabs). To read the camera through the RUA station instead, start it as `./start.sh real 1` and use `--camera table`, or run `./go.sh real table 1`.
 
-**Before the first real run, let the arm calibrate itself** (about 3 minutes): `uv run python show_me_once.py calibrate-arm --camera table`. Clear the work zone, put one part on the OK square when asked, and the arm picks and places it a few times while the overhead camera measures how far its base is off the printed outline. It shows the result and saves it to `table.json` (`arm_offset`) only if you confirm. Practise it in the simulator with a deliberately misplaced arm: `./start.sh sorting --arm-misplaced 0.008,-0.006`, then `uv run python show_me_once.py calibrate-arm`.
+**Before the first real run, let the arm calibrate itself** (about 3 minutes): `uv run python show_me_once.py calibrate-arm --camera table`. Clear the work zone, put one part on the OK area when asked, and the arm picks and places it a few times while the overhead camera measures how far its base is off the printed outline. It shows the result and saves it to `table.json` (`arm_offset`) only if you confirm. Practise it in the simulator with a deliberately misplaced arm: `./start.sh sorting --arm-misplaced 0.008,-0.006`, then `uv run python show_me_once.py calibrate-arm`.
 
 If your camera height differs from 62 cm, put it in `table.json` (`camera_height`).
 

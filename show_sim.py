@@ -7,7 +7,8 @@ and serves two cameras plus the scene state on http://127.0.0.1:8800:
   /frame/top.jpg      overhead camera (what Gemini and the pixel-to-table code use)
   /frame/front.jpg    a front view for videos
   /frame/close.jpg    a close-up of the gripper, for videos
-  /state              JSON: blocks, tray, tip, gripper, pick/drop events
+  /state              JSON: blocks, tray, tip, gripper, pick/drop events, jaw clearance
+  POST /clearance_reset  start a fresh jaw clearance and footprint measurement
   POST /reset         put everything back where it started
   POST /move          {"name": "purple", "x": 0.2, "y": 0.05}: move a block or the tray
                       by hand, like a judge would (in the sorting scene, this also brings
@@ -48,6 +49,8 @@ START = [0.0, -1.6, 1.3, 1.4, 0.0, 0.0]
 FORCE_LIMIT = 3.0  # N·m per joint, efforts reported as % of this
 
 HALF = TABLE["block_height"] / 2  # blocks are cubes
+_NZ = TABLE["new_zone"]  # parts start on the new-parts spots (showme.table.new_part_spots)
+NEW_SPOTS = [(round(_NZ["xy"][0] + sx * (_NZ["half"][0] - TABLE["block_height"] / 2), 4), _NZ["xy"][1]) for sx in (-1, 1)]
 PARTS = TABLE["parts"]  # the real printed parts' colours and mark size (table.json)
 PART_RGB = tuple(PARTS["colour_rgb"])
 RED_MARK, BLUE_MARK = tuple(PARTS["mark_rgb"]["red"]), tuple(PARTS["mark_rgb"]["blue"])
@@ -59,8 +62,8 @@ SCENES = {
         "green": ((0.20, 0.70, 0.25), None, (0.22, 0.11)),
     },
     "sorting": {  # the demo job: good parts to the OK square, red-marked rejects to the tray
-        "good1": (PART_RGB, None, (0.145, 0.012)),
-        "reject1": (PART_RGB, RED_MARK, (0.200, 0.012)),
+        "good1": (PART_RGB, None, NEW_SPOTS[0]),
+        "reject1": (PART_RGB, RED_MARK, NEW_SPOTS[1]),
         "good2": (PART_RGB, None, None),
         "reject2": (PART_RGB, RED_MARK, None),
         "odd": (PART_RGB, BLUE_MARK, None),  # a kind the robot has never seen: it should ask
@@ -188,6 +191,7 @@ class Plant:
         self.block_mocap = {n: self.m.body(f"block_{n}").mocapid[0] for n in BLOCKS}
         self.tray_mocap = self.m.body("tray").mocapid[0]
         self.gripper_body = self.m.body("gripper_link").id
+        self._setup_clearance()
         self.lock = threading.Lock()
         self.held: str | None = None
         self.held_offset = np.zeros(3)
@@ -200,6 +204,79 @@ class Plant:
         self.render_q: queue.Queue = queue.Queue()
         threading.Thread(target=self.render_worker, daemon=True).start()
 
+    # -- jaw clearance ----------------------------------------------------
+    # The simulated jaws pass through parts (grasping is simplified), but real jaws would hit
+    # them. So we measure how close the gripper's real surface (every vertex of its meshes)
+    # comes to each part and to the tray walls (all boxes), and report a touch as a "jaw_hit"
+    # event: a layout too packed for the real arm then fails in the simulator too.
+    CLEARANCE_EVERY = 10       # measure every Nth physics step
+    PART_BEING_GRASPED = 0.03  # m: a part this close to the middle of the jaws is the one they're for
+
+    def _setup_clearance(self) -> None:
+        gripper = self.m.body("gripper_link").id
+        family = {gripper}
+        for _ in range(3):
+            family |= {b for b in range(self.m.nbody) if self.m.body_parentid[b] in family}
+        self.jaw_meshes = []  # (geom id, its vertices in the geom's own frame)
+        for g in range(self.m.ngeom):
+            if self.m.geom_bodyid[g] in family and self.m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:
+                mid = self.m.geom_dataid[g]
+                start, n = self.m.mesh_vertadr[mid], self.m.mesh_vertnum[mid]
+                self.jaw_meshes.append((g, self.m.mesh_vert[start:start + n].copy()))
+        self.part_geoms = {n: self.m.geom(f"block_{n}").id for n in BLOCKS}
+        tray = self.m.body("tray").id
+        self.tray_geoms = [g for g in range(self.m.ngeom) if self.m.geom_bodyid[g] == tray][1:]  # walls, not floor
+        self.min_clearance = 1.0
+        self.touching: set[str] = set()
+        self._clearance_tick = 0
+        self.footprint = np.zeros(4)  # the gripper's reach below part height, from the jaw middle
+        self.target_gap = 1.0  # closest the open moving jaw came to the part it was going around
+
+    def _gripper_points(self, moving_jaw_only: bool = False) -> np.ndarray:
+        jaw = self.m.body("moving_jaw_so101_v1_link").id
+        pts = [self.d.geom_xpos[g] + verts @ self.d.geom_xmat[g].reshape(3, 3).T for g, verts in self.jaw_meshes
+               if not moving_jaw_only or self.m.geom_bodyid[g] == jaw]
+        return np.concatenate(pts)
+
+    def _gap_to_box(self, pts: np.ndarray, g: int) -> float:
+        """How far the closest point is outside box geom g (negative: inside it)."""
+        local = (pts - self.d.geom_xpos[g]) @ self.d.geom_xmat[g].reshape(3, 3)
+        outside = np.abs(local) - self.m.geom_size[g]
+        return float(np.max(outside, axis=1).min())
+
+    def _check_clearance(self) -> None:
+        self._clearance_tick += 1
+        if self._clearance_tick % self.CLEARANCE_EVERY:
+            return
+        middle = self._jaw_middle()
+        obstacles = [("tray wall", g) for g in self.tray_geoms]
+        pts = self._gripper_points()
+        jaws_open = self.d.qpos[self.qadr[5]] > CLOSE_BELOW
+        for name, g in self.part_geoms.items():
+            p = self.d.mocap_pos[self.block_mocap[name]]
+            if name == self.held or abs(p[0]) > 1:
+                continue
+            if np.linalg.norm(p[:2] - middle[:2]) < self.PART_BEING_GRASPED:
+                if jaws_open:  # going down around the part: the open moving jaw must not touch it
+                    self.target_gap = min(self.target_gap, self._gap_to_box(self._gripper_points(True), g))
+                continue
+            obstacles.append((name, g))
+        low = pts[pts[:, 2] < 2 * HALF + 0.002][:, :2] - middle[:2]  # what can touch a part on the table
+        if len(low):
+            self.footprint[:2] = np.minimum(self.footprint[:2], low.min(axis=0))
+            self.footprint[2:] = np.maximum(self.footprint[2:], low.max(axis=0))
+        now = set()
+        for what, g in obstacles:
+            gap = self._gap_to_box(pts, g)
+            self.min_clearance = min(self.min_clearance, gap)
+            if gap < 0:
+                now.add(what)
+                if what not in self.touching:
+                    self.events.append({"event": "jaw_hit", "what": what, "t": round(float(self.d.time), 2),
+                                        "at": [round(float(v), 3) for v in middle[:2]]})
+                    print(f"[sim] the gripper would hit {what} at {middle[0]:.3f}, {middle[1]:.3f}", flush=True)
+        self.touching = now
+
     # -- scene ------------------------------------------------------------
     def reset(self) -> None:
         for i, (name, (_, _, start)) in enumerate(BLOCKS.items()):
@@ -207,6 +284,7 @@ class Plant:
         self.d.mocap_pos[self.tray_mocap] = [*TRAY_START, 0]
         self.held = None
         self.events.clear()
+        self.min_clearance, self.touching, self.footprint, self.target_gap = 1.0, set(), np.zeros(4), 1.0
         mujoco.mj_forward(self.m, self.d)
 
     def move(self, name: str, x: float, y: float) -> None:
@@ -222,7 +300,8 @@ class Plant:
 
     @staticmethod
     def in_ok(xy) -> bool:
-        return bool(np.all(np.abs(np.asarray(xy) - OK_ZONE["xy"]) < OK_ZONE["half"]))
+        half = OK_ZONE["half"] if isinstance(OK_ZONE["half"], list) else [OK_ZONE["half"]] * 2
+        return bool(np.all(np.abs(np.asarray(xy) - OK_ZONE["xy"]) < np.asarray(half)))
 
     def tray_xy(self) -> np.ndarray:
         return self.d.mocap_pos[self.tray_mocap][:2].copy()
@@ -299,6 +378,7 @@ class Plant:
                     # gripper reads "not fully closed", exactly what the grip check uses.
                     self.d.qpos[g] = JAW_STOP
                     self.d.qvel[self.vadr[5]] = 0.0
+                self._check_clearance()
             self._grasp_logic()
 
     def scene(self) -> dict:
@@ -315,6 +395,10 @@ class Plant:
                     "tray": {"xy": [round(float(v), 3) for v in self.tray_xy()], "half_size": TRAY_HALF},
                     "tip": [round(float(v), 3) for v in self.d.site("tip").xpos],
                     "gripper": round(float(self.d.qpos[self.qadr[5]]), 3),
+                    "jaw_min_clearance_mm": round(1000 * self.min_clearance, 1),
+                    "jaw_gap_to_target_mm": round(1000 * self.target_gap, 1),
+                    "jaw_footprint_mm": {"x": [round(1000 * self.footprint[0]), round(1000 * self.footprint[2])],
+                                         "y": [round(1000 * self.footprint[1]), round(1000 * self.footprint[3])]},
                     "events": list(self.events)}
 
     # -- rendering --------------------------------------------------------
@@ -383,6 +467,9 @@ def serve_http(plant: Plant, port: int) -> None:
                 with plant.lock:
                     if path == "/reset":
                         plant.reset()
+                    elif path == "/clearance_reset":  # start a fresh clearance and footprint measurement
+                        plant.min_clearance, plant.touching, plant.footprint = 1.0, set(), np.zeros(4)
+                        plant.target_gap = 1.0
                     elif path == "/move":
                         plant.move(body["name"], float(body["x"]), float(body["y"]))
                     else:

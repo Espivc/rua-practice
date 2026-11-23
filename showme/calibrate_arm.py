@@ -4,7 +4,7 @@ The arm's base never sits exactly on its printed outline. Even a few millimetres
 grabs miss on the real arm. This routine finds the error by itself:
 
   1. photo of the empty work zone
-  2. a person puts one part on the OK square (the simulator does it by itself)
+  2. a person puts one part on the OK area (the simulator does it by itself)
   3. the arm picks the part where the camera sees it and puts it down on a known spot
   4. the camera measures where the part really landed; the difference is the arm's offset
   5. repeat with the correction until it lands within about 3 mm, then show the result
@@ -93,7 +93,7 @@ async def calibrate_arm(camera_name: str = "sim", assume_yes: bool = False) -> N
             ok = table["ok_zone"]["xy"]
             _sim("/move", {"name": first, "x": ok[0] + 0.004, "y": ok[1] - 0.003})  # a hand is never exact
         else:
-            input("Put ONE part on the OK square, then press Enter...")
+            input("Put ONE part on the OK area, then press Enter...")
         part = find_part(empty, await camera.rgb(), tm, table)
         print(f"Part seen at ({part[0]:.3f}, {part[1]:.3f})")
         offset = np.array(robot.table.get("arm_offset", [0.0, 0.0]), float)

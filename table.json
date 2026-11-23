@@ -89,8 +89,8 @@
   "hover_height": 0.06,
   "drop_height": 0.06,
   "grasp_offset": 0.023,
-  "grasp_opening": 0.6,
-  "_grasp_note": "The SO-101's tool point is the inner face of the fixed jaw; the moving jaw closes toward it. To hold a part in the middle of the jaws, the tool goes grasp_offset (half the part + 3 mm) beside the part's centre, on the fixed-jaw side. grasp_opening (0 closed, 1 fully open) opens just enough for a 4 cm part plus margin.",
+  "grasp_opening": 0.45,
+  "_grasp_note": "The SO-101's tool point is the inner face of the fixed jaw; the moving jaw closes toward it. To hold a part in the middle of the jaws, the tool goes grasp_offset (half the part + 3 mm) beside the part's centre, on the fixed-jaw side. grasp_opening (0 closed, 1 fully open): 0.45 clears a 4 cm part by about 7 mm on the way down (0.35 is too small) while keeping the open jaw's reach short (5 cm instead of 6.5 at 0.6).",
   "grip_empty_below": 0.08,
   "_grip_note": "After closing, a gripper opening below grip_empty_below (0 closed, 1 open) means it grabbed nothing. Simulator: empty 0.00, holding a 4 cm block about 0.38. On the real arm, run show_me_once.py grip-check: it measures both and saves the halfway value.",
   "safe_box": {
@@ -103,13 +103,26 @@
       0.13
     ]
   },
+  "new_zone": {
+    "xy": [
+      0.18,
+      0.095
+    ],
+    "half": [
+      0.045,
+      0.025
+    ]
+  },
   "ok_zone": {
     "xy": [
-      0.175,
-      0.08
+      0.18,
+      0.01
     ],
-    "half": 0.045
+    "half": [
+      0.045,
+      0.025
+    ]
   },
-  "_ok_note": "The OK area is 9 cm square: room for 4 parts side by side (2 x 2). Each good part goes in a free spot, never on top of another. table.ok_slots() gives the 4 spots.",
+  "_zones_note": "Three areas in a row, as the camera sees them: new parts on the left, the OK area in the middle, the tray on the right. Each holds 2 parts side by side (half is [x, y]). The jaws close along y and, when picking, reach 5 cm toward the tray and 4 cm the other way (measured in the simulator, show_sim.py jaw clearance): parts are only picked from the new-parts area, which keeps that room clear. Drops never go below part height, so the OK area and the tray can be tight.",
   "_reach_note": "Pointing straight down, the SO-101 can only hover up to about 6 cm above the table, and only between x 0.13 and 0.23. Keep the cube and the tray inside safe_box; tray walls under 3 cm."
 }

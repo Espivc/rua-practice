@@ -35,20 +35,23 @@ uv run python show_me_once.py vision-test --camera usb:1
 
 `camera_bracket_L.stl` is a spare, for a stand that has no ball head (it needs two 1/4"-20 screws).
 
-## Why 40 mm, and does it all fit on A3?
+## The layout, and why 40 mm
 
 ![Every part to scale on the A3 mat, as the demo ends](layout_to_scale.png)
 
-*To scale, as the demo ends: 2 plain parts on the OK spots, 2 rejects and the odd part in the tray, the free spots dotted. Made by [`make_layout.py`](make_layout.py) from `table.json`.*
+*To scale, as the demo ends. Made by [`make_layout.py`](make_layout.py) from `table.json`.*
 
-40 mm is the largest part that fits everything the arm and the mat allow:
+**Three areas in a row:** NEW PARTS on the left (dashed on the mat), OK in the middle, the reject tray on the right. Each holds 2 parts side by side; the tray holds up to 4. The robot only picks from NEW PARTS; it only puts parts down in OK and the tray.
 
-- **The mat.** The arm reaches only 13–23 cm in front of its base, a 10 × 26 cm work zone on the A3 mat (420 × 297 mm). The OK area (90 mm square) holds 4 parts with 5 mm gaps, the tray (110 mm inside) holds 4, and the strip between them takes the 2 new parts. At 50 mm, the OK area would need 105 mm.
+**Why the robot needs room when it picks.** The jaws close sideways, along the row. The simulator measures the real gripper's shape against every part and the tray walls (`show_sim.py`, "jaw clearance"; the test bench fails any run where the gripper would touch something). With the jaws 45% open, the gripper takes about **5 cm toward the tray side and 4 cm the other way** from a part's centre, but only 8 mm along the arm's reach (the orange box above). That's why new parts get their own area, away from everything else. Putting a part down is different: it's released from above, so the gripper never comes below part height, and the OK area and the tray can be tight.
+
+**Why 40 mm:**
+- **The mat.** The arm reaches only 13–23 cm in front of its base, a 10 × 26 cm work zone on the A3 mat (420 × 297 mm). Three areas of two 40 mm parts, plus the gripper's room in NEW PARTS, fill it. Bigger parts wouldn't leave that room.
 - **The arm's height.** Pointing straight down, the SO-101 hovers at most about 60 mm above the table and holds a part by its middle, so a carried part's bottom is 40 mm up: 15 mm above the tray's 25 mm wall.
-- **The gripper.** About 60% open (`grasp_opening` 0.6) takes a 40 mm part with margin. That was set in the simulator; the grip check confirms it on the real arm.
+- **The gripper.** 45% open (`grasp_opening` 0.45) clears a 40 mm part by about 7 mm on the way down; 35% is too small. That's measured in the simulator; on the real arm, watch the first pick, and the grip check confirms the grip.
 - **The camera.** At 62 cm a 1080p webcam sees about 2 pixels per millimetre, so a part is about 90 pixels across and its mark about 45: easy for Gemini to see.
 
-A part may overhang the work-zone line by up to half its width: the zone is where the gripper's centre goes.
+A part may overhang an area's line a little: the lines show where part centres go.
 
 ## What the camera sees
 

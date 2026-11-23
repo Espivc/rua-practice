@@ -82,7 +82,7 @@ You have one object, `robo`:
   Returns "approved", or the person's reply if they asked for a change.
 - robo.ask_human(question) -> asks the person at the table; returns their answer as text.
   Ask one clear question, e.g. "This part has a blue mark I have not seen before:
-  should it go on the OK square or in the reject tray?"
+  should it go in the OK area or in the reject tray?"
 - robo.done(summary) -> ends the job. Call it only when a fresh photo shows the job is done.
 
 Rules:
@@ -98,8 +98,12 @@ Rules:
 - pick_at and place_at check themselves: after a miss or a placement a fresh photo comes back
   automatically. Use it: if a part did not land where you meant, pick it up again and fix it.
 - After 3 misses at one spot, pick_at refuses there: ask the person or move on.
-- Never put a part on top of another. The OK area holds 4 parts side by side: put each in a
-  free spot (about 4.5 cm apart). In the tray, spread parts out too.
+- The mat has three areas in a row: NEW PARTS (left in the photo), OK (middle), and the
+  reject tray (right). {layout}
+- Only pick parts from the NEW PARTS area: the open gripper needs about 5 cm of free space
+  beside a part, and only there is it kept clear. If a part needs moving from anywhere else,
+  ask the person to put it in the NEW PARTS area.
+- Never put a part on top of another: use a free spot.
 - If you are unsure what the job means, where something goes, or something unexpected is
   in the way, use robo.ask_human. Never guess when a wrong move could break something.
 - You may only use robo, math, and basic Python (no imports, no files)."""
@@ -112,6 +116,15 @@ SAFE_BUILTINS = {name: __builtins__[name] if isinstance(__builtins__, dict) else
 
 class JobDone(Exception):
     """Raised by robo.done() to end the cell and the job."""
+
+
+def system_prompt(table: dict | None = None) -> str:
+    """The agent's instructions, with the OK spots from table.json."""
+    from showme.table import load_table
+    a, b = ok_slots(table or load_table())
+    layout = (f"The OK area's two spots are ({a[0]:.3f}, {a[1]:.3f}) and ({b[0]:.3f}, {b[1]:.3f}). "
+              "In the tray, use free spots about 5 cm apart, inside its walls.")
+    return SYSTEM_PROMPT.replace("{layout}", layout)
 
 
 def _xy(spot) -> str:
@@ -482,7 +495,7 @@ class ChatBrain:
         self.fixed_model = bool(os.environ.get("AGENT_MODEL"))  # chosen by hand: no fallback
         self.model = os.environ.get("AGENT_MODEL") or models.model_for(models.FAST)
         self.key = os.environ.get("AGENT_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
-        self.messages: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
+        self.messages: list[dict] = [{"role": "system", "content": system_prompt()}]
 
     @staticmethod
     def _image(jpeg: bytes) -> dict:
@@ -570,7 +583,7 @@ class FakeBrain:
 
     def _sorting_cell(self, text: str) -> str:
         if self.step == 1:
-            return "Rule from the demonstration: plain parts go on the OK square, red-marked parts in the tray.\n```python\nprint(robo.look())\n```"
+            return "Rule from the demonstration: plain parts go in the OK area, red-marked parts in the tray.\n```python\nprint(robo.look())\n```"
         if "ALL_SORTED" in text:
             return "Everything is sorted.\n```python\nrobo.done('all parts sorted')\n```"
         return ("Sort every part; ask about any mark I have not seen.\n```python\n"
@@ -581,7 +594,7 @@ class FakeBrain:
                 "    elif mark == 'red':\n        where = free_tray.pop(0)\n"
                 "    else:\n"
                 "        answer = robo.ask_human(f'This part has a {mark} mark I have not seen before: '\n"
-                "                                'should it go on the OK square or in the reject tray?')\n"
+                "                                'should it go in the OK area or in the reject tray?')\n"
                 "        print('person said:', answer)\n"
                 "        where = free_tray.pop(0) if ('tray' in answer.lower() or 'reject' in answer.lower()) else free_ok.pop(0)\n"
                 "    moves.append((xy, where, name))\n"

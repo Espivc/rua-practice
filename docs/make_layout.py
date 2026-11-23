@@ -1,6 +1,6 @@
 """Draws docs/layout_to_scale.png: the A3 mat with every part at its real size, as the demo
-ends: 2 plain parts on OK spots, 2 rejects and the odd part on tray spots. The free spots are
-dotted, and the two places where the judge puts new parts are outlined.
+ends (2 plain parts in the OK area; 2 rejects and the odd part in the tray), the new-parts
+spots, and in orange the room the open gripper takes when it picks a new part.
 
     uv run python docs/make_layout.py
 
@@ -15,12 +15,13 @@ from PIL import ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from print_mat import render_mat
-from showme.table import load_table, ok_slots, tray_slots
+from showme.table import load_table, new_part_spots, ok_slots, tray_slots
 
 DPI = 60
 TRAY = {"xy": [0.18, -0.08], "half_size": 0.055}  # show_sim.py TRAY_START, TRAY_HALF
 TRAY_WALL = 0.002
-LOOSE = [(0.145, 0.012), (0.200, 0.012)]           # where the judge puts new parts (sim-demo)
+JAW_REACH = (0.050, 0.038, 0.008)  # m from a part's centre when picking: toward -y, toward +y, along x
+                                   # (measured in the simulator: show_sim.py jaw clearance)
 
 
 def main() -> None:
@@ -71,11 +72,16 @@ def main() -> None:
         part(x, y)
     for x, y in ok[2:]:
         free(x, y, "free")
-    for x, y in LOOSE:
+    for x, y in new_part_spots(table):
         free(x, y, "new part")
+    x, y = new_part_spots(table)[0]  # the room the open gripper needs to pick here (orange)
+    down, up, side = JAW_REACH
+    (a, b), (c, e) = at(x + side, y + up), at(x - side, y - down)
+    d.rectangle([a, b, c, e], outline=(230, 120, 0), width=3)
+    d.text((c + 4, b), "gripper's room\nwhen picking", fill=(230, 120, 0), font=ImageFont.load_default(size=12))
     font = ImageFont.load_default(size=16)
     d.text((10, img.height - 24), f"To scale: A3 mat {w_mm} x {h_mm} mm, parts 40 mm, tray 114 mm outside. "
-           "End of the demo: 2 plain on OK, 2 red + 1 blue in the tray.", fill="black", font=font)
+           "End of the demo: 2 plain in OK, 2 red + 1 blue in the tray.", fill="black", font=font)
     out = Path(__file__).with_name("layout_to_scale.png")
     img.save(out)
     print(out)
