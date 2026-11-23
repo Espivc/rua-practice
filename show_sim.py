@@ -1,4 +1,4 @@
-"""MuJoCo plant for "Show me once": an SO-101 over a mat with foam blocks and a low tray.
+"""MuJoCo plant for "Show me once": an SO-101 over a mat with part cubes and a low tray.
 
 Connects to the RUA station's plant socket (so101-sim profile; so101-socket before RUA 0.1.3) like sim.py does,
 and serves two cameras plus the scene state on http://127.0.0.1:8800:
@@ -146,7 +146,7 @@ def build_model() -> mujoco.MjModel:
         b.name = f"block_{name}"
         g = b.add_geom(type=box, size=[HALF, HALF, HALF], material=f"foam_{name}", contype=0, conaffinity=0)
         g.name = f"block_{name}"
-        if mark:  # a sticker on the top face
+        if mark:  # a coloured mark on the top face
             b.add_geom(type=box, size=[0.011, 0.011, 0.0006], pos=[0, 0, HALF + 0.0006],
                        rgba=[*mark, 1], contype=0, conaffinity=0)
     tray = w.add_body(pos=[*TRAY_START, 0], mocap=True)

@@ -29,7 +29,7 @@ Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapor
 
 🗺️ **Shows its plan before it moves.** Every pick and place is drawn on the photo first; the arm refuses anything it didn't show. Add `--approve-plans` and a person says yes before each plan runs.
 
-🗣️ **Explain as you show.** Say it while you do it ("red stickers are rejects"): the hand page hears you, a phone video carries your voice, and Gemini treats your words as the strongest clue to the rule.
+🗣️ **Explain as you show.** Say it while you do it ("red marks are rejects"): the hand page hears you, a phone video carries your voice, and Gemini treats your words as the strongest clue to the rule.
 
 🖥️ **A big-screen view for the room.** http://127.0.0.1:8811/stage shows the run in everyday words: the job as taught, what it's doing now, a step timeline, live counters, the plan picture, and the robot's question as a big banner with an answer box. The agent page (`/agent`) keeps the code view for the team.
 
@@ -104,7 +104,7 @@ Start the station yourself with `./start.sh show` (wait for READY, then open htt
 
 **Agent:** `uv run python show_me_once.py agent` lets an AI model do the job itself by writing short Python cells against our tested skills (look, pick, place, ask the human, done). Watch it, and answer its questions by typing or speaking, at http://127.0.0.1:8811/agent. Every run is saved in the Show record's folder. Before the arm moves, the agent draws its plan on the photo (green circle: pick, blue square: place) and shows it on that page; any pick or place it didn't show first is refused. Add `--approve-plans` to make it wait for your OK on each plan. Models: fast steps use Gemini 4 Hydrogen and working out the job uses Gemini 4 Carbon, falling back to Gemini 4 Argon if your key can't use them (change them in `.env`, see `.env.example`; OpenRouter or your own server also work); `--fake-brain` runs a scripted stand-in with no model at all.
 
-**The sorting job:** `./start.sh sorting`, then `uv run python show_me_once.py sim-demo` (add `--said "red stickers are rejects"` to include a spoken explanation) (records a demonstration without a hand and plays judge; add `--odd` for a part the robot has never seen), then `agent`.
+**The sorting job:** `./start.sh sorting`, then `uv run python show_me_once.py sim-demo` (add `--said "red marks are rejects"` to include a spoken explanation) (records a demonstration without a hand and plays judge; add `--odd` for a part the robot has never seen), then `agent`.
 
 **Teach by video instead:** `uv run python show_me_once.py understand --video clip.mp4` lets Gemini watch a short phone clip of the job and write the rule; then run `agent`. Needs a Gemini key.
 
@@ -204,7 +204,7 @@ sim.py, press_test.py  An earlier practice task: pressing buttons on a pump pane
 ## Limitations
 
 - **Small reach pointing down.** The SO-101 can only hover about 6 cm above the table, between 13 and 23 cm in front of its base. That sets the work zone and the tray height.
-- **Simplified grasping in the simulator.** A block sticks to the jaws when they close around it. Real foam cubes can slip, so the real arm still needs grip tuning.
+- **Simplified grasping in the simulator.** A block sticks to the jaws when they close around it. Real printed cubes can slip, so the real arm still needs the grip check.
 - **2D understanding.** Gemini reasons from a top-down photo; heights come from `table.json`, not from depth sensing.
 - **One part size per job** for now: grip height, jaw opening and the camera's height correction all assume 4 cm parts (`table.json`).
 

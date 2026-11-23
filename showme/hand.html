@@ -132,7 +132,7 @@ try {
       const short = words.split(/\s+/).length <= 3;  // a command is a word or two, not an explanation
       if (short && /\bstart\b/.test(words)) fetch("/show/start", {method: "POST"});
       else if (short && /\b(stop|done|finish)\b/.test(words)) fetch("/show/stop", {method: "POST"});
-      else if (said) {  // an explanation, e.g. "red stickers are rejects": Gemini will use it
+      else if (said) {  // an explanation, e.g. "red marks are rejects": Gemini will use it
         fetch("/said", {method: "POST", body: JSON.stringify({text: said})});
         document.getElementById("msg").textContent = "Heard: " + said;
       }

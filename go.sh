@@ -116,7 +116,7 @@ while true; do
     1) if [ "$MODE" = real ]; then
          step "Camera and mat" $RUN calibrate --camera "$CAM" && mark_done calibrate && open_url "file://$PWD/records/calibration.jpg" 0
        else
-         step "Recorded demonstration" $RUN sim-demo --odd --said "red stickers are rejects"
+         step "Recorded demonstration" $RUN sim-demo --odd --said "red marks are rejects"
        fi ;;
     2) [ "$MODE" = real ] && step "Where the arm stands" $RUN calibrate-arm --camera "$CAM" && mark_done arm ;;
     3) [ "$MODE" = real ] && step "Grip check" $RUN grip-check --camera "$CAM" && mark_done grip ;;

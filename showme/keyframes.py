@@ -3,7 +3,7 @@
 When a person sorts parts by hand, the hand slows down at the two moments that matter: when it
 grabs a part and when it lets go. Those frames are also the sharpest (no motion blur). We find
 them with plain frame differencing, then send them to Gemini as high-detail stills with their
-times, next to the video itself, so it can read stickers and colours it might blur past.
+times, next to the video itself, so it can read marks and colours it might blur past.
 
 Idea from motion-energy segmentation in robot teach-by-video projects; this is our own code.
 """

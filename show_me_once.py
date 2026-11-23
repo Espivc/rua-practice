@@ -159,7 +159,7 @@ def main() -> None:
                         help="agent: wait for a person's OK on each plan before the arm moves")
     parser.add_argument("--practice-mat", action="store_true",
                         help="vision-test, doctor, find-camera: use the A4 practice mat (mat_A4_practice.pdf) instead of the A3 mat")
-    parser.add_argument("--said", default="", help='sim-demo: what the person "said" while showing, e.g. "red stickers are rejects"')
+    parser.add_argument("--said", default="", help='sim-demo: what the person "said" while showing, e.g. "red marks are rejects"')
     parser.add_argument("--odd", action="store_true", help="sim-demo, sorting scene: the judge adds a part never seen before")
     args = parser.parse_args()
     if args.step == "calibrate":
