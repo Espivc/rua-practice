@@ -6,6 +6,12 @@ The part size comes from table.json (block_height), so if testing changes the pa
 change it there and run this again: the robot and the printed parts stay in step.
 The tray matches the simulator's tray (show_sim.py: TRAY_HALF 0.055, walls under 3 cm).
 Every part prints flat side down, no supports.
+
+Colours, no stickers: print the cubes in a strong colour such as yellow (the code finds a
+part's exact centre by its colour on the grey mat, so not white, grey or black). The marked
+cube has a raised square on top: add a colour change in the slicer at MARK_CHANGE_MM and the
+square prints in the new colour (red for rejects, blue for the odd part).
+The camera bracket is a spare: a stand with its own ball head doesn't need it.
 """
 
 import json
@@ -20,6 +26,8 @@ TABLE = json.loads((HERE.parent / "table.json").read_text())
 
 PART = TABLE["block_height"] * 1000   # mm, 40 by default
 CHAMFER = 0.5                         # mm, softens the edges so the gripper slides on
+MARK_SIDE, MARK_HEIGHT = 20.0, 1.0    # mm, the printed mark on top of a marked cube
+MARK_CHANGE_MM = PART                 # slicer colour change at this height: the mark starts here
 TRAY_INNER, TRAY_WALL, TRAY_HEIGHT, TRAY_FLOOR = 110.0, 2.0, 25.0, 2.0  # mm, as in show_sim.py
 BRACKET_WIDTH, BRACKET_LEG, BRACKET_THICK, SCREW_HOLE = 40.0, 40.0, 4.0, 6.5  # mm, for 1/4"-20 screws
 
@@ -33,6 +41,13 @@ def chamfered_cube(size: float, chamfer: float) -> trimesh.Trimesh:
     mesh = trimesh.convex.convex_hull(np.array(corners))
     mesh.apply_translation((0, 0, s))  # sits on the bed
     return mesh
+
+
+def marked_cube() -> trimesh.Trimesh:
+    """The cube with a raised square on top, printed in another colour by a colour change."""
+    mark = trimesh.creation.box((MARK_SIDE, MARK_SIDE, MARK_HEIGHT))
+    mark.apply_translation((0, 0, PART + MARK_HEIGHT / 2 - 0.01))  # a hair of overlap so they fuse
+    return chamfered_cube(PART, CHAMFER).union(mark)
 
 
 def tray() -> trimesh.Trimesh:
@@ -62,11 +77,9 @@ def bracket() -> trimesh.Trimesh:
 
 def main() -> None:
     OUT.mkdir(exist_ok=True)
-    cylinder = trimesh.creation.cylinder(radius=PART / 2, height=PART, sections=96)
-    cylinder.apply_translation((0, 0, PART / 2))
     parts = {
         f"part_cube_{PART:.0f}mm.stl": chamfered_cube(PART, CHAMFER),
-        f"odd_part_cylinder_{PART:.0f}mm.stl": cylinder,
+        f"part_cube_marked_{PART:.0f}mm.stl": marked_cube(),
         f"reject_tray_{TRAY_INNER:.0f}mm.stl": tray(),
         "camera_bracket_L.stl": bracket(),
     }
@@ -75,6 +88,7 @@ def main() -> None:
         mesh.export(OUT / name)
         x, y, z = mesh.extents
         print(f"{name:32} {x:.0f} x {y:.0f} x {z:.0f} mm")
+    print(f"Marked cube: colour change at {MARK_CHANGE_MM:.1f} mm in the slicer.")
 
 
 if __name__ == "__main__":
