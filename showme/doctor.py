@@ -120,7 +120,7 @@ def _check_station(r: Report) -> dict | None:
     try:
         state = json.load(urllib.request.urlopen(f"{STATION}/state", timeout=3))
     except OSError:
-        r.warn("no station running", "start one: ./start.sh sorting (simulator) or ./start.sh real 1 (real arm)")
+        r.warn("no station running", "./go.sh starts the simulator, ./go.sh real the real arm")
         return None
     arms = state.get("arms", [])
     follower = arms[0] if len(arms) == 1 else {}  # the only arm ("arm" in RUA 0.1.3, "follower" before)
@@ -152,7 +152,7 @@ def _check_camera(r: Report, camera_name: str, station_up: bool, practice: bool)
               "start it with ./start.sh real 1, or use --camera usb:1")
         return
     if camera_name == "sim" and not station_up:
-        r.warn("no simulator running", "start one: ./start.sh sorting")
+        r.warn("no simulator running", "./go.sh starts it")
         return
     try:
         jpeg = asyncio.run(_photo(camera_name))
