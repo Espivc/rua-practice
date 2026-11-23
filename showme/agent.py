@@ -48,6 +48,7 @@ from showme.gemini import _blob, _mark
 from showme.refine import refine
 from showme.report import build_report
 from showme.skills import Robot, SkillError
+from showme.stage import stage_status
 from showme.table import TableMap, in_safe_box, ok_slots
 
 MAX_TURNS = 20
@@ -369,7 +370,12 @@ class AgentPage:
         self.photo_n = 0
         self.finished = False
         self.report: bytes = b""
+        self.robo: Robo | None = None  # the running job's robo, for the big-screen view
+        self.job = ""                  # the job as taught, in words
+        self.started = 0.0
+        self.table: dict = {}
         page = (Path(__file__).parent / "agent.html").read_bytes()
+        stage = (Path(__file__).parent / "stage.html").read_bytes()
         me = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -392,6 +398,10 @@ class AgentPage:
                                            "photo": me.photo_n, "finished": me.finished,
                                            "report": bool(me.report)}).encode(),
                                "application/json")
+                elif path == "/stage":
+                    self._send(stage, "text/html")
+                elif path == "/stage-status":
+                    self._send(json.dumps(stage_status(me, me.table, time.monotonic())).encode(), "application/json")
                 elif path == "/photo.jpg":
                     self._send(me.photo, "image/jpeg")
                 elif path == "/report.html" and me.report:
@@ -413,7 +423,8 @@ class AgentPage:
             return
         server.daemon_threads = True
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        print(f"[agent] watch and answer at http://127.0.0.1:{port}/agent", flush=True)
+        print(f"[agent] watch and answer at http://127.0.0.1:{port}/agent "
+              f"(big screen: http://127.0.0.1:{port}/stage)", flush=True)
 
     def show(self, jpeg: bytes) -> None:
         """Put a picture on the page: the newest photo, or a plan drawn on it."""
@@ -640,6 +651,11 @@ async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
         robo = Robo(robot, camera, asyncio.get_running_loop(), folder, ask_human or page.ask, show=page.show,
                     approve_plans=approve_plans, plan_pause=PLAN_PAUSE_S if isinstance(page, AgentPage) else 0.0)
         text, images = first_message(record, task)
+        said = ""
+        if (record / "events.json").exists():
+            said = json.loads((record / "events.json").read_text()).get("said", "")
+        job = (task or {}).get("rule") or (task or {}).get("task") or (f'shown by hand: "{said}"' if said else "")
+        page.robo, page.job, page.started, page.table = robo, job, time.monotonic(), robot.table
         errors: list[str] = []
         started = time.monotonic()
         for turn in range(1, max_turns + 1):
@@ -682,10 +698,6 @@ async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
     summary = {"finished": finished, "summary": robo.summary, "turns": len(transcript), "model": brain.model,
                "seconds": round(time.monotonic() - started), **robo.stats}
     (folder / "summary.json").write_text(json.dumps(summary, indent=2))
-    said = ""
-    if (record / "events.json").exists():
-        said = json.loads((record / "events.json").read_text()).get("said", "")
-    job = (task or {}).get("rule") or (task or {}).get("task") or (f'shown by hand: "{said}"' if said else "")
     report = build_report(folder, robo.log, summary, robot.table, job)
     page.report = report.read_bytes()
     print(f"Shift report: {report}", flush=True)

@@ -31,6 +31,8 @@ Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapor
 
 🗣️ **Explain as you show.** Say it while you do it ("red stickers are rejects"): the hand page hears you, a phone video carries your voice, and Gemini treats your words as the strongest clue to the rule.
 
+🖥️ **A big-screen view for the room.** http://127.0.0.1:8811/stage shows the run in everyday words: the job as taught, what it's doing now, a step timeline, live counters, the plan picture, and the robot's question as a big banner with an answer box. The agent page (`/agent`) keeps the code view for the team.
+
 📋 **Hands over a shift report.** When the job ends, a one-page report: parts to the OK area and elsewhere, misses, the questions it asked and the answers, time taken, the table before and after, and every plan it showed. It opens from the agent page and is saved as `report.html`.
 
 🙋 **Asks when unsure.** A part it has never seen? It asks *"can you show me?"*, by voice or on screen, and follows the answer.
@@ -183,6 +185,7 @@ showme/
   vision_test.py     No arm needed: how well Gemini finds real objects on the mat
   bench.py           Hands-off test bench: the agent on random tables in the simulator
   report.py          The shift report at the end of each job
+  stage.py, stage.html  The big-screen view: the run in everyday words
   make_video.py      The 1-minute demo video from a folder of clips
   refine.py          Gemini says what, OpenCV finds exactly where: a part's centre to the millimetre
   doctor.py          Checks key, Gemini models, station, camera and markers before a session
