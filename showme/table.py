@@ -110,13 +110,28 @@ class TableMap:
         return self.pixel_to_table(x / 1000 * self.width, y / 1000 * self.height, object_height)
 
 
-def ok_slots(table: dict | None = None) -> list[tuple[float, float]]:
-    """Four spots in the OK area, 2 x 2, each holding one part without touching the others."""
-    table = table or load_table()
-    (x, y), half = table["ok_zone"]["xy"], table["ok_zone"]["half"]
-    d = half - table["block_height"] / 2 - 0.0025
+def square_slots(xy, half: float, part: float, margin: float) -> list[tuple[float, float]]:
+    """Four spots in a square area, 2 x 2, each holding one part (side `part`) without touching
+    the others, `margin` in from the edge. Any place that takes several parts uses these, so
+    parts never land on top of each other."""
+    (x, y), d = xy, half - part / 2 - margin
     return [(round(x - d, 4), round(y + d, 4)), (round(x - d, 4), round(y - d, 4)),
             (round(x + d, 4), round(y + d, 4)), (round(x + d, 4), round(y - d, 4))]
+
+
+def ok_slots(table: dict | None = None) -> list[tuple[float, float]]:
+    """Four spots in the OK area."""
+    table = table or load_table()
+    return square_slots(table["ok_zone"]["xy"], table["ok_zone"]["half"], table["block_height"], 0.0025)
+
+
+TRAY_WALL_MARGIN = 0.008  # keep parts this far inside the tray's walls (drops land within a few mm)
+
+
+def tray_slots(tray: dict, table: dict | None = None) -> list[tuple[float, float]]:
+    """Four spots in a tray given as {"xy": [x, y], "half_size": h} (the simulator's tray)."""
+    table = table or load_table()
+    return square_slots(tray["xy"], tray["half_size"], table["block_height"], TRAY_WALL_MARGIN)
 
 
 def in_safe_box(x: float, y: float, table: dict | None = None) -> bool:

@@ -29,7 +29,11 @@ if [ "$MODE" = real ]; then
   CAMERA=""; [ -n "$EXTRA" ] && CAMERA="--camera table=$EXTRA"
   background uv run rua serve --profile auto $CAMERA --work-directory /tmp/rua-station > logs/station.log 2>&1 &
 else
-  background uv run rua serve --profile so101-socket --work-directory /tmp/rua-station > logs/station.log 2>&1 &
+  # RUA 0.1.3 calls its simulator profile so101-sim; earlier versions called it so101-socket.
+  PROFILES="$(uv run python -c 'import sysconfig; print(sysconfig.get_path("data"))' 2>/dev/null)/share/hebbian-robot-use/profiles"
+  SIM_PROFILE=so101-sim; [ -f "$PROFILES/so101-sim.toml" ] || SIM_PROFILE=so101-socket
+  echo "Simulator profile: $SIM_PROFILE"
+  background uv run rua serve --profile $SIM_PROFILE --work-directory /tmp/rua-station > logs/station.log 2>&1 &
   sleep 3
   background uv run python $SIM $EXTRA > logs/sim.log 2>&1 &
 fi

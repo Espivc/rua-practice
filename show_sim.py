@@ -1,6 +1,6 @@
 """MuJoCo plant for "Show me once": an SO-101 over a mat with foam blocks and a low tray.
 
-Connects to the RUA station's plant socket (so101-socket profile) like sim.py does,
+Connects to the RUA station's plant socket (so101-sim profile; so101-socket before RUA 0.1.3) like sim.py does,
 and serves two cameras plus the scene state on http://127.0.0.1:8800:
 
   /live               both cameras and the scene state, refreshing
@@ -413,7 +413,7 @@ def main() -> None:
     plant = Plant()
     threading.Thread(target=serve_http, args=(plant, args.port), daemon=True).start()
     print(f"live view: http://127.0.0.1:{args.port}/live", flush=True)
-    with PlantConnection.connect(args.work_directory, "follower") as conn:
+    with PlantConnection.connect_sole_arm(args.work_directory) as conn:
         conn.send_hello(JOINTS, plant.state())
         print("plant connected", flush=True)
         while True:

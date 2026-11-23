@@ -112,6 +112,9 @@ def _check_gemini(r: Report) -> None:
             r.fix(f"no Gemini 4 model available for {role} steps", "turn on billing for the key in AI Studio")
 
 
+SIM_PROFILES = ("so101-sim", "so101-socket")  # the simulator profile's name in RUA 0.1.3+, and before
+
+
 def _check_station(r: Report) -> dict | None:
     print("RUA station")
     try:
@@ -119,12 +122,12 @@ def _check_station(r: Report) -> dict | None:
     except OSError:
         r.warn("no station running", "start one: ./start.sh sorting (simulator) or ./start.sh real 1 (real arm)")
         return None
-    arms = {a.get("arm"): a for a in state.get("arms", [])}
-    follower = arms.get("follower", {})
-    simulated = state.get("robot") == "so101-socket"
+    arms = state.get("arms", [])
+    follower = arms[0] if len(arms) == 1 else {}  # the only arm ("arm" in RUA 0.1.3, "follower" before)
+    simulated = state.get("robot") in SIM_PROFILES
     r.ok(f"station running ({'simulator' if simulated else 'real arm: ' + str(state.get('robot'))}), "
          f"arm {follower.get('mode', 'not found')}")
-    if follower.get("mode") == "fault":
+    if follower.get("mode") in ("fault", "faulted"):
         r.fix("the arm is in a fault", "restart the station; if it repeats, power-cycle the arm")
     return state
 
@@ -196,7 +199,7 @@ def doctor(camera_name: str = "sim", practice: bool = False) -> int:
     _check_gemini(r)
     station = _check_station(r)
     _check_camera(r, camera_name, station is not None, practice)
-    _check_table(r, real=station is not None and station.get("robot") != "so101-socket")
+    _check_table(r, real=station is not None and station.get("robot") not in SIM_PROFILES)
     print(f"\n{r.fixes} to fix, {r.warnings} warning(s)."
           + (" All good." if not (r.fixes or r.warnings) else ""))
     return r.fixes

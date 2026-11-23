@@ -20,7 +20,6 @@ from hebbian_rua.client.station_types import LeaseHeldElsewhere
 
 from showme.table import in_safe_box, load_table
 
-ARM = "follower"
 STATION = "http://127.0.0.1:8792"
 PARK = [1.7, -1.6, 1.3, 1.4, 0.0]  # turned to the side, off the mat and out of the overhead view
 YAWS = [90, -90, 0, 180, 45, -45, 135, -135]  # jaw twists to try, in degrees
@@ -45,11 +44,12 @@ def jaw_direction(quaternion: list[float]) -> tuple[float, float]:
 
 
 class Robot:
-    def __init__(self, station: StationClient, lease) -> None:
+    def __init__(self, station: StationClient, lease, arm_name: str) -> None:
         self.station = station
         self.lease = lease
-        self.arm = station.arm(ARM)  # reads, previews, enable
-        self.move = lease.arm(ARM)  # motion needs the lease
+        self.arm_name = arm_name  # from the station: "arm" in RUA 0.1.3, "follower" before
+        self.arm = station.arm(arm_name)  # reads, previews, enable
+        self.move = lease.arm(arm_name)  # motion needs the lease
         self.table = load_table()
         self._yaw_cache: dict[tuple[float, float], GraspOrientation] = {}
         self._warned_no_opening = False
@@ -58,7 +58,12 @@ class Robot:
     @asynccontextmanager
     async def connect(cls, task: str = "show me once", server: str = STATION):
         async with StationClient(server) as station:
-            arm = station.arm(ARM)
+            try:  # the station's only arm, whatever this RUA version calls it
+                arm_name = await station.resolve_arm_name()
+            except ValueError as error:
+                raise SystemExit(f"The RUA station has no single arm to use ({error}). "
+                                 "Restart it: ./start.sh sorting (simulator) or ./start.sh real 1.") from None
+            arm = station.arm(arm_name)
             # A program that just stopped can hold the arm for a few more seconds (until its
             # lease runs out), so wait for it rather than failing straight away.
             deadline = time.monotonic() + LEASE_WAIT_S
@@ -80,7 +85,7 @@ class Robot:
                     enabled = await arm.enable()
                     if not enabled.completed:
                         raise SkillError(f"Could not enable the arm: {enabled.outcome.value} {enabled.detail}")
-                yield cls(station, lease)
+                yield cls(station, lease, arm_name)
             finally:
                 await holding.__aexit__(None, None, None)
 

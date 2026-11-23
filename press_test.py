@@ -31,12 +31,13 @@ async def move(arm, xyz, o):
 
 async def main():
     async with StationClient("http://127.0.0.1:8792") as station:
-        if (await station.arm("follower").state()).mode != ArmMode.holding:
-            await station.arm("follower").enable()
+        name = await station.resolve_arm_name()  # the station's only arm
+        if (await station.arm(name).state()).mode != ArmMode.holding:
+            await station.arm(name).enable()
         async with station.holding_lease("press test") as lease:
-            arm = lease.arm("follower")
+            arm = lease.arm(name)
             for name, (x, y) in BUTTONS.items():
-                yaw, o = await find_orientation(station.arm("follower"), x, y)
+                yaw, o = await find_orientation(station.arm(name), x, y)
                 if o is None:
                     print(f"{name:6} cannot be reached pointing straight down")
                     continue

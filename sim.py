@@ -1,6 +1,6 @@
 """MuJoCo plant for RUA: an SO-101 in front of a simulated legacy pump control panel.
 
-Connects to the RUA station's plant socket (so101-socket profile), advances physics
+Connects to the RUA station's plant socket (so101-sim profile; so101-socket before RUA 0.1.3), advances physics
 for each step, detects button presses from the tool tip, runs the panel's logic, and
 serves camera snapshots + panel state over HTTP on :8800 for the agent and for video.
 """
@@ -394,7 +394,7 @@ def main() -> None:
     plant = Plant()
     threading.Thread(target=serve_http, args=(plant, args.port), daemon=True).start()
     threading.Thread(target=plant.record_loop, daemon=True).start()
-    with PlantConnection.connect(args.work_directory, "follower") as conn:
+    with PlantConnection.connect_sole_arm(args.work_directory) as conn:
         conn.send_hello(JOINTS, plant.state())
         print("plant connected", flush=True)
         while True:

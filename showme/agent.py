@@ -44,12 +44,13 @@ from PIL import Image, ImageDraw, ImageFont
 
 from showme import models
 from showme.camera import OverheadCamera
-from showme.gemini import _blob, _mark
+from showme.final_check import agreement, final_check
+from showme.gemini import _blob, _mark, closeup
 from showme.refine import refine
 from showme.report import build_report
 from showme.skills import Robot, SkillError
 from showme.stage import stage_status
-from showme.table import TableMap, in_safe_box, ok_slots
+from showme.table import TableMap, in_safe_box, ok_slots, tray_slots
 
 MAX_TURNS = 20
 CELL_TIMEOUT_S = 120
@@ -57,6 +58,7 @@ MAX_MISSES = 3        # misses at one spot before the agent must ask or move on
 MISS_SPOT_M = 0.02    # "the same spot" = within about 2 cm
 STUCK_TURNS = 3       # the same error this many turns in a row = stuck
 PLAN_MATCH_M = 0.02   # a pick or place counts as "in the plan" within about 2 cm
+MAX_CLOSEUPS = 4      # close-ups of grabbed parts sent with a hand demo
 PLAN_PAUSE_S = 2.0    # how long a new plan stays on screen before the arm moves (when watched)
 
 SYSTEM_PROMPT = """You control a real SO-101 robot arm above a table by writing Python.
@@ -302,13 +304,17 @@ class Robo:
     # simulator-only helpers for the scripted stand-in brain (never shown to a model)
     def _fake_parts(self):
         """Parts on the table that are not yet sorted, with their sticker, from the simulator;
-        the free OK spots; the tray."""
+        the free OK spots; the free tray spots."""
         s = json.load(urllib.request.urlopen("http://127.0.0.1:8800/state", timeout=5))
-        taken = [b["xy"] for b in s["blocks"].values() if b["on_table"] and b["in_ok"]]
-        free = [spot for spot in ok_slots(self._robot.table)
-                if all(math.dist(spot, xy) >= self._robot.table["block_height"] for xy in taken)]
-        return [(name, b["xy"], b["mark"]) for name, b in s["blocks"].items()
-                if b["on_table"] and not b["in_ok"] and not b["in_tray"]], free, s["tray"]["xy"]
+        size = self._robot.table["block_height"]
+
+        def free(spots, where):
+            taken = [b["xy"] for b in s["blocks"].values() if b["on_table"] and b[where]]
+            return [spot for spot in spots if all(math.dist(spot, xy) >= size for xy in taken)]
+
+        return ([(name, b["xy"], b["mark"]) for name, b in s["blocks"].items()
+                 if b["on_table"] and not b["in_ok"] and not b["in_tray"]],
+                free(ok_slots(self._robot.table), "in_ok"), free(tray_slots(s["tray"], self._robot.table), "in_tray"))
 
     def _fake_find(self, colour):
         rgb = np.array(Image.open(io.BytesIO(self.photo)).convert("RGB"))
@@ -565,16 +571,16 @@ class FakeBrain:
         if "ALL_SORTED" in text:
             return "Everything is sorted.\n```python\nrobo.done('all parts sorted')\n```"
         return ("Sort every part; ask about any sticker I have not seen.\n```python\n"
-                "parts, free_ok, tray = robo._fake_parts()\n"
+                "parts, free_ok, free_tray = robo._fake_parts()\n"
                 "moves = []\n"
                 "for name, xy, mark in parts:\n"
                 "    if mark is None:\n        where = free_ok.pop(0)\n"
-                "    elif mark == 'red':\n        where = tray\n"
+                "    elif mark == 'red':\n        where = free_tray.pop(0)\n"
                 "    else:\n"
                 "        answer = robo.ask_human(f'This part has a {mark} sticker I have not seen before: '\n"
                 "                                'should it go on the OK square or in the reject tray?')\n"
                 "        print('person said:', answer)\n"
-                "        where = tray if ('tray' in answer.lower() or 'reject' in answer.lower()) else free_ok.pop(0)\n"
+                "        where = free_tray.pop(0) if ('tray' in answer.lower() or 'reject' in answer.lower()) else free_ok.pop(0)\n"
                 "    moves.append((xy, where, name))\n"
                 "print(robo.show_plan(moves))\n"
                 "for xy, where, name in moves:\n"
@@ -588,12 +594,19 @@ class FakeBrain:
 def first_message(record: Path, task: dict | None) -> tuple[str, list[bytes]]:
     """The demonstration as the model sees it: every grab-and-drop the person made (misses
     are never recorded), marked G1/D1, G2/D2... on the before photo, plus the after photo."""
-    if not (record / "events.json").exists():  # taught by video: the rule, plus a few frames
-        frames = [f.read_bytes() for f in sorted(record.glob("frame_*.jpg"))]
+    if not (record / "events.json").exists():  # taught by video: the moves, the rule, the stills
+        frames = [f.read_bytes() for f in sorted(record.glob("frame_*.jpg"), key=lambda f: int(f.stem.split("_")[1]))]
+        times = task.get("still_times") or []
         heard = f"While working they said: \"{task['heard']}\"\n" if task.get("heard") else ""
-        text = (f"A person showed the job in a short video (frames attached: start, middle, end). "
-                f"The rule they showed: {task['rule']}\n{heard}"
-                f"Apply this rule to the table as it is now. Start with robo.look().")
+        moves = "".join(f"- {m.get('t', '')}: {m.get('part', '')} from {m.get('from', '')} to {m.get('to', '')}\n"
+                        for m in task.get("moves", []))
+        unclear = (f"Still unclear (ask the person when it matters): {task['unclear']}\n"
+                   if task.get("unclear") else "")
+        text = (f"A person showed the job in a short video. Attached: {len(frames)} stills from it"
+                + (f" (at {', '.join(times)})" if len(times) == len(frames) else "") + ".\n"
+                + (f"The moves they made:\n{moves}" if moves else "")
+                + f"The rule they showed: {task['rule']}\n{heard}{unclear}"
+                "Apply this rule to the table as it is now. Start with robo.look().")
         return text, frames
     record_data = json.loads((record / "events.json").read_text())
     events, said = record_data["events"], record_data.get("said", "")
@@ -603,18 +616,33 @@ def first_message(record: Path, task: dict | None) -> tuple[str, list[bytes]]:
             continue
         pair += e["type"] == "pick"
         marks.append((*e["pixel_in_before"], f"{'G' if e['type'] == 'pick' else 'D'}{pair}"))
-    before = _mark((record / "before.jpg").read_bytes(), marks)
+    raw = (record / "before.jpg").read_bytes()
+    before = _mark(raw, marks)
     after = (record / "after.jpg").read_bytes()
+    grabs = [closeup(raw, u, v, label) for u, v, label in marks if label.startswith("G")][:MAX_CLOSEUPS]
     text = (f"A person just showed the job by hand, {pair} grab-and-drop move(s). Image 1: the table BEFORE; "
             f"G1 is where they grabbed first and D1 where they put it down, G2/D2 the second move, and so on. "
-            f"Image 2: the table AFTER.\n")
+            f"Image 2: the table AFTER."
+            + (f" Images 3 to {2 + len(grabs)}: close-ups of the grabbed parts, G1 first; in each, the grabbed part "
+               "is the one inside the orange ring." if len(grabs) > 1 else
+               " Image 3: a close-up; the grabbed part is the one inside the orange ring." if grabs else "") + "\n")
     if said:
         text += f"While showing, they explained out loud: \"{said.rstrip('.')}\". Their words are the strongest clue.\n"
     if task:
         text += f"An earlier reading of the demonstration: {task['task']}.\n"
     text += ("Work out the rule behind what they did, say it in one sentence, then apply it to the table "
              "as it is now (it has changed since). Start with robo.look().")
-    return text, [before, after]
+    return text, [before, after, *grabs]
+
+
+def fake_final_check(robo: Robo, finished: bool) -> dict:
+    """Simulator stand-in for Gemini's final check: reads the simulator's own state."""
+    try:
+        left = robo._fake_parts()[0]
+    except Exception:  # noqa: BLE001 - the blocks scene has no sorting state
+        return {"done": bool(finished), "why": "simulator stand-in for Gemini (no Gemini call)"}
+    return {"done": not left, "why": "simulator stand-in for Gemini: "
+            + ("every part is sorted" if not left else f"{len(left)} part(s) still unsorted")}
 
 
 class _NoPage:
@@ -694,9 +722,15 @@ async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
             print(f"\nStopped after {max_turns} turns without robo.done().")
             page.state, page.finished = f"Stopped after {max_turns} steps", True
         await robot.park()
+        final = await camera.jpeg()  # the table as it is now, for the second opinion
+        (folder / "final.jpg").write_bytes(final)
+        seconds = round(time.monotonic() - started)
+        verdict = fake_final_check(robo, finished) if fake else await final_check(job or robo.summary or "", final)
+    print(f"Gemini's own check of the final photo: {verdict.get('done')} ({verdict.get('why', '')})", flush=True)
     (folder / "actions.txt").write_text("\n".join(robo.log) + "\n")
     summary = {"finished": finished, "summary": robo.summary, "turns": len(transcript), "model": brain.model,
-               "seconds": round(time.monotonic() - started), **robo.stats}
+               "seconds": seconds, **robo.stats, "gemini_check": verdict,
+               "checks": agreement(verdict, finished)}
     (folder / "summary.json").write_text(json.dumps(summary, indent=2))
     report = build_report(folder, robo.log, summary, robot.table, job)
     page.report = report.read_bytes()

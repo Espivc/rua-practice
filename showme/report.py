@@ -4,7 +4,8 @@ Saved as report.html in the run's folder (photos built in, so the one file can b
 opened anywhere) and linked from the agent page when the job ends. It says what the job was,
 what the robot did (parts to the OK area, parts elsewhere such as the reject tray, misses,
 questions it asked and the answers), how long it took, and shows the table before and after
-and every plan it showed.
+and every plan it showed. It also shows two independent checks of the result side by side:
+our own count, and Gemini's look at the final photo (showme/final_check.py).
 """
 
 from __future__ import annotations
@@ -51,6 +52,31 @@ def count_places(log: list[str], table: dict) -> tuple[int, int]:
     return to_ok, to_other
 
 
+CHECK_BANNER = {
+    "agree": ("ok", "Both checks agree."),
+    "disagree": ("no", "The two checks disagree: a person should look at the table."),
+    "unchecked": ("no", "Only our own count is available."),
+}
+
+
+def _checks(summary: dict, to_ok: int, to_other: int) -> str:
+    verdict = summary.get("gemini_check")
+    if not verdict:
+        return ""
+    css, banner = CHECK_BANNER[summary.get("checks", "unchecked")]
+    done = verdict.get("done")
+    said = "done" if done else "not done" if done is False else "not checked"
+    ours = "finished" if summary.get("finished") else "not finished"
+    detail = "".join(f"<li><b>{label}:</b> {html.escape(str(verdict[key]))}</li>"
+                     for key, label in (("parts_now", "Parts now"), ("should_be", "Should be"),
+                                        ("differences", "Differences")) if verdict.get(key))
+    return f"""<h2>Two independent checks</h2>
+<div class="tiles" style="grid-template-columns:1fr 1fr">
+<div class="tile"><b>{ours}</b>Our count: {to_ok} to the OK area, {to_other} elsewhere</div>
+<div class="tile"><b>{said}</b>Gemini's own look at the final photo: {html.escape(str(verdict.get('why', '')))}</div>
+</div><p class="{css}"><b>{banner}</b></p>{f'<ul>{detail}</ul>' if detail else ''}"""
+
+
 def build_report(folder: Path, log: list[str], summary: dict, table: dict, job: str = "") -> Path:
     to_ok, to_other = count_places(log, table)
     questions = []
@@ -58,7 +84,7 @@ def build_report(folder: Path, log: list[str], summary: dict, table: dict, job: 
         if line.startswith("ask_human: "):
             answer = log[i + 1].removeprefix("  answer: ") if i + 1 < len(log) else ""
             questions.append((line.removeprefix("ask_human: "), answer))
-    photos, plans = _photos(folder, "photo"), _photos(folder, "plan")
+    photos, plans, final = _photos(folder, "photo"), _photos(folder, "plan"), folder / "final.jpg"
     minutes, seconds = divmod(int(summary.get("seconds", 0)), 60)
     outcome = "Job done" if summary.get("finished") else "Job not finished"
     tiles = [("Parts to the OK area", to_ok), ("Parts elsewhere (e.g. reject tray)", to_other),
@@ -80,10 +106,11 @@ li{{margin-bottom:8px}}
 {f'<p><b>The job, as taught:</b> {html.escape(job)}</p>' if job else ''}
 <p><b>Robot's summary:</b> {html.escape(str(summary.get('summary') or ''))}</p>
 <div class="tiles">{''.join(f'<div class="tile"><b>{v}</b>{k}</div>' for k, v in tiles)}</div>
+{_checks(summary, to_ok, to_other)}
 <h2>Before and after</h2>
 <div class="pics">
 {f'<figure>{_img(photos[0])}<figcaption>Before: the first photo</figcaption></figure>' if photos else ''}
-{f'<figure>{_img(photos[-1])}<figcaption>After: the last photo</figcaption></figure>' if len(photos) > 1 else ''}
+{f'<figure>{_img(final)}<figcaption>After: the table when the job ended</figcaption></figure>' if final.exists() else f'<figure>{_img(photos[-1])}<figcaption>After: the last photo</figcaption></figure>' if len(photos) > 1 else ''}
 </div>
 {f'<h2>Questions it asked</h2><ul>{qa}</ul>' if questions else ''}
 {('<h2>Plans it showed before moving</h2><div class="pics">' + ''.join(f'<figure>{_img(p, 360)}<figcaption>Plan {i}</figcaption></figure>' for i, p in enumerate(plans, 1)) + '</div>') if plans else ''}

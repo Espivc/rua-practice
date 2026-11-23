@@ -44,6 +44,22 @@ class PlantConnection:
                     min(SOCKET_POLL_SECONDS, max(0, deadline - time.monotonic()))
                 )
 
+    @classmethod
+    def connect_sole_arm(cls, socket_directory: Path, *, timeout_seconds: float = 60.0) -> "PlantConnection":
+        """Connect to the station's only arm, whatever its name ("arm" in RUA 0.1.3, "follower"
+        before): wait for exactly one <name>.plant.sock to appear in the work directory."""
+        deadline = time.monotonic() + timeout_seconds
+        while True:
+            sockets = sorted(socket_directory.glob("*.plant.sock"))
+            if len(sockets) == 1:
+                left = max(1.0, deadline - time.monotonic())
+                return cls.connect(socket_directory, sockets[0].name.removesuffix(".plant.sock"), timeout_seconds=left)
+            if len(sockets) > 1:
+                raise ValueError(f"The station serves several arms ({[p.name for p in sockets]}); this simulator has one")
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"No station plant socket appeared in {socket_directory}")
+            time.sleep(SOCKET_POLL_SECONDS)
+
     def send_hello(self, joint_names: list[str], state: SimState) -> None:
         """Send the initial joint order and measured state."""
         self._write(
