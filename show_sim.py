@@ -48,7 +48,9 @@ START = [0.0, -1.6, 1.3, 1.4, 0.0, 0.0]
 FORCE_LIMIT = 3.0  # N·m per joint, efforts reported as % of this
 
 HALF = TABLE["block_height"] / 2  # blocks are cubes
-WOOD, RED_MARK, BLUE_MARK = (0.80, 0.62, 0.38), (0.85, 0.10, 0.10), (0.15, 0.30, 0.90)
+PARTS = TABLE["parts"]  # the real printed parts' colours and mark size (table.json)
+PART_RGB = tuple(PARTS["colour_rgb"])
+RED_MARK, BLUE_MARK = tuple(PARTS["mark_rgb"]["red"]), tuple(PARTS["mark_rgb"]["blue"])
 # name: (colour, mark colour or None, starting (x, y) or None = waiting off the table)
 SCENES = {
     "blocks": {  # the first practice: three coloured blocks and the tray
@@ -57,11 +59,11 @@ SCENES = {
         "green": ((0.20, 0.70, 0.25), None, (0.22, 0.11)),
     },
     "sorting": {  # the demo job: good parts to the OK square, red-marked rejects to the tray
-        "good1": (WOOD, None, (0.145, 0.012)),
-        "reject1": (WOOD, RED_MARK, (0.200, 0.012)),
-        "good2": (WOOD, None, None),
-        "reject2": (WOOD, RED_MARK, None),
-        "odd": (WOOD, BLUE_MARK, None),  # a kind the robot has never seen: it should ask
+        "good1": (PART_RGB, None, (0.145, 0.012)),
+        "reject1": (PART_RGB, RED_MARK, (0.200, 0.012)),
+        "good2": (PART_RGB, None, None),
+        "reject2": (PART_RGB, RED_MARK, None),
+        "odd": (PART_RGB, BLUE_MARK, None),  # a kind the robot has never seen: it should ask
     },
 }
 BLOCKS = SCENES["blocks"]  # chosen with --scene in main()
@@ -146,12 +148,13 @@ def build_model() -> mujoco.MjModel:
         b.name = f"block_{name}"
         g = b.add_geom(type=box, size=[HALF, HALF, HALF], material=f"foam_{name}", contype=0, conaffinity=0)
         g.name = f"block_{name}"
-        if mark:  # a coloured mark on the top face
-            b.add_geom(type=box, size=[0.011, 0.011, 0.0006], pos=[0, 0, HALF + 0.0006],
+        if mark:  # the printed mark: a square raised on the top face, as in cad/stl/part_cube_marked
+            side, height = PARTS["mark_side"] / 2, PARTS["mark_height"] / 2
+            b.add_geom(type=box, size=[side, side, height], pos=[0, 0, HALF + height],
                        rgba=[*mark, 1], contype=0, conaffinity=0)
     tray = w.add_body(pos=[*TRAY_START, 0], mocap=True)
     tray.name = "tray"
-    blue = [0.15, 0.35, 0.85, 1]
+    blue = [*PARTS["tray_rgb"], 1]
     tray.add_geom(type=box, size=[TRAY_HALF, TRAY_HALF, 0.0015], pos=[0, 0, 0.0015],
                   rgba=blue, contype=0, conaffinity=0)
     for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1)):

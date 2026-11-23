@@ -58,6 +58,33 @@
     0.0
   ],
   "block_height": 0.04,
+  "parts": {
+    "colour_rgb": [
+      0.2,
+      0.68,
+      0.3
+    ],
+    "mark_side": 0.02,
+    "mark_height": 0.001,
+    "mark_rgb": {
+      "red": [
+        0.85,
+        0.1,
+        0.1
+      ],
+      "blue": [
+        0.15,
+        0.3,
+        0.9
+      ]
+    },
+    "tray_rgb": [
+      0.15,
+      0.35,
+      0.85
+    ]
+  },
+  "_parts_note": "The real printed parts, so the simulator looks like them: green cubes, a 20 mm colour mark raised 1 mm on top (red = reject, blue = the odd part), a blue tray. Green because SO-101 arms are often printed yellow or orange, and the parts must not look like the arm. cad/make_stl.py and show_sim.py both read this.",
   "grasp_height": 0.02,
   "hover_height": 0.06,
   "drop_height": 0.06,
