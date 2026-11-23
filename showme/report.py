@@ -34,16 +34,25 @@ def _photos(folder: Path, prefix: str) -> list[Path]:
     return sorted(folder.glob(f"{prefix}_*.jpg"), key=lambda p: int(p.stem.split("_")[1]))
 
 
-def build_report(folder: Path, log: list[str], summary: dict, table: dict, job: str = "") -> Path:
+def in_ok_area(x: float, y: float, table: dict) -> bool:
     (ox, oy), half = table["ok_zone"]["xy"], table["ok_zone"]["half"]
+    return abs(x - ox) <= half and abs(y - oy) <= half
+
+
+def count_places(log: list[str], table: dict) -> tuple[int, int]:
+    """(parts placed in the OK area, parts placed elsewhere), from the agent's log."""
     to_ok = to_other = 0
     for line in log:
         if m := PLACE.match(line):
-            x, y = float(m.group(1)), float(m.group(2))
-            if abs(x - ox) <= half and abs(y - oy) <= half:
+            if in_ok_area(float(m.group(1)), float(m.group(2)), table):
                 to_ok += 1
             else:
                 to_other += 1
+    return to_ok, to_other
+
+
+def build_report(folder: Path, log: list[str], summary: dict, table: dict, job: str = "") -> Path:
+    to_ok, to_other = count_places(log, table)
     questions = []
     for i, line in enumerate(log):
         if line.startswith("ask_human: "):
