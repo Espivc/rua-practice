@@ -32,6 +32,10 @@ step() {  # run one step; Ctrl+C stops the step and comes back to the menu
 done_today() { [ "$(cat "records/.done_$1" 2>/dev/null)" = "$(date +%F)" ] && printf 'done today' || printf 'not yet today'; }
 mark_done() { mkdir -p records; date +%F > "records/.done_$1"; }
 
+# Put back exactly the tested packages, in case another tool (for example Antigravity's
+# robotics setup, which installs LeRobot) changed this folder's .venv. Quick when nothing changed.
+uv sync --locked -q 2>/dev/null || echo "Note: couldn't check the packages (offline?); carrying on with what's installed."
+
 # ---- start ---------------------------------------------------------------------------
 FAKE_GEMINI=""; FAKE_BRAIN=""
 if [ "$MODE" = sim ]; then

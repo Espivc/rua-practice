@@ -50,6 +50,17 @@ Antigravity is Google's agentic coding environment; the Robotics plugin ([google
 
 **What we took from it:** the `GEMINI_THINKING` setting above, and confirmation of our approach (Gemini points in 0–1000 image coordinates, a homography maps pixels to the table, flush stale camera frames before a photo).
 
+### If someone on the team tries Antigravity
+
+It won't break this project if these four rules are kept. Each one is a place where they meet:
+
+1. **Its own folder, never this one.** The plugin's SO-101 setup runs `uv venv .venv` and installs LeRobot in the folder it is working in. Opened on this repo, it would replace our tested packages. If it happens anyway: `./go.sh` puts the exact tested packages back each time it starts (`uv sync --locked`), or run `./setup.sh` again.
+2. **Never recalibrate the arm.** The plugin reads the arm's calibration and only runs `lerobot-calibrate` if the motors look uncalibrated or someone asks it to. That tool writes new offsets into the motors themselves. RUA uses the arm's registered calibration, so after a recalibration its joint readings, our `calibrate-arm` result and every pick would be off. The organisers' arm is calibrated: if Antigravity says it isn't, stop and ask Hebbian staff. (The two use different calibration file names, `my_follower` and `so101_<serial>`, so the files themselves don't clash.)
+3. **One program on the arm at a time.** Only one program can hold the arm's USB port. Stop Antigravity's control scripts before `./go.sh real`, and quit `./go.sh` (answer Y to stop the station) before Antigravity moves the arm. If the station won't start, this is the first thing `start.sh` suggests checking.
+4. **Mind the Gemini quota.** Both use the same kind of key. An Antigravity agent looping in the background can use up the rate limit just as our demo runs: close it before a run that matters.
+
+Nothing else clashes: it uses none of our network ports (8792, 8800, 8810, 8811) and doesn't touch `table.json`, `records/` or `.env`.
+
 ## Watch-outs before the day
 
 - The RUA repository changes daily. `uv.lock` pins 0.1.3, so `./setup.sh` installs the version we tested. Don't upgrade unless Hebbian asks on the day; if they do, run `./go.sh` and the health check before anything else.
