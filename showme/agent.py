@@ -81,7 +81,7 @@ You have one object, `robo`:
   are (X, Y) table positions; use None as pick for a part you are already holding.
   Returns "approved", or the person's reply if they asked for a change.
 - robo.ask_human(question) -> asks the person at the table; returns their answer as text.
-  Ask one clear question, e.g. "This part has a blue sticker I have not seen before:
+  Ask one clear question, e.g. "This part has a blue mark I have not seen before:
   should it go on the OK square or in the reject tray?"
 - robo.done(summary) -> ends the job. Call it only when a fresh photo shows the job is done.
 
@@ -303,7 +303,7 @@ class Robo:
 
     # simulator-only helpers for the scripted stand-in brain (never shown to a model)
     def _fake_parts(self):
-        """Parts on the table that are not yet sorted, with their sticker, from the simulator;
+        """Parts on the table that are not yet sorted, with their mark, from the simulator;
         the free OK spots; the free tray spots."""
         s = json.load(urllib.request.urlopen("http://127.0.0.1:8800/state", timeout=5))
         size = self._robot.table["block_height"]
@@ -573,14 +573,14 @@ class FakeBrain:
             return "Rule from the demonstration: plain parts go on the OK square, red-marked parts in the tray.\n```python\nprint(robo.look())\n```"
         if "ALL_SORTED" in text:
             return "Everything is sorted.\n```python\nrobo.done('all parts sorted')\n```"
-        return ("Sort every part; ask about any sticker I have not seen.\n```python\n"
+        return ("Sort every part; ask about any mark I have not seen.\n```python\n"
                 "parts, free_ok, free_tray = robo._fake_parts()\n"
                 "moves = []\n"
                 "for name, xy, mark in parts:\n"
                 "    if mark is None:\n        where = free_ok.pop(0)\n"
                 "    elif mark == 'red':\n        where = free_tray.pop(0)\n"
                 "    else:\n"
-                "        answer = robo.ask_human(f'This part has a {mark} sticker I have not seen before: '\n"
+                "        answer = robo.ask_human(f'This part has a {mark} mark I have not seen before: '\n"
                 "                                'should it go on the OK square or in the reject tray?')\n"
                 "        print('person said:', answer)\n"
                 "        where = free_tray.pop(0) if ('tray' in answer.lower() or 'reject' in answer.lower()) else free_ok.pop(0)\n"

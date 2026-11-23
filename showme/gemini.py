@@ -114,7 +114,7 @@ Answer only JSON:
  "target": "<short visual description of where it was put (an object or a place)>"}}"""
 
 CLOSEUP_LINES = """Image 3 is a close-up from image 1: the grabbed part is the one inside the orange ring. Look at its
-colour, shape and any sticker or mark, so the robot can find parts like it later.
+colour, shape and any coloured mark, so the robot can find parts like it later.
 """
 
 POINT_PROMPT = """Overhead photo of a robot work table. Ignore the robot arm, the printed paper mat
@@ -326,13 +326,13 @@ VIDEO_FRAME_BUDGET = 300      # frames per clip; longer clips get a lower fps
 VIDEO_PROMPT = """The video shows a person doing a job at a robot work table with their own hands,
 for example sorting parts. After the video come sharp stills from the moments their hand paused
 (usually a grab or a put-down), each with its time.
-Listen too: if the person explains out loud ("red stickers are rejects"), their words are the
+Listen too: if the person explains out loud ("red marks are rejects"), their words are the
 strongest clue to the rule.
 
 Work in this order:
 1. MOVES: list every move they made, in order, with the time (M:SS). Each move is one grab and
    one put-down. Describe the part closely enough to tell it apart from the others (colour,
-   shape, stickers, marks) and say where it came from and where it went.
+   shape, coloured marks) and say where it came from and where it went.
 2. RULE: the rule behind the moves, so a robot can apply it to new parts later even when things
    are in different places: which parts go where, and how to tell them apart.
 3. CHECK: go through your moves one by one: does your rule send that part where the person put
