@@ -9,12 +9,18 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 
 
-def robot_urdf() -> Path:
-    """The SO-101 URDF bundled with hebbian-rua (meshes sit beside it)."""
+URDFS = {"stock": "robot.urdf", "soft-gripper-camera": "robot-soft-gripper-camera.urdf"}
+
+
+def robot_urdf(gripper: str = "stock") -> Path:
+    """The SO-101 URDF bundled with hebbian-rua (meshes sit beside it), with the stock jaws
+    or Hebbian's soft gripper and wrist camera."""
+    # RUA up to 0.1.5 installs its files under share/hebbian-robot-use; its next release
+    # renames that folder to share/hebbian-rua. Look for both.
     candidates = [
-        REPO / ".venv/share/hebbian-robot-use/robots/so101/robot.urdf",
-        Path(sysconfig.get_path("data")) / "share/hebbian-robot-use/robots/so101/robot.urdf",
-        Path(sys.prefix) / "share/hebbian-robot-use/robots/so101/robot.urdf",
+        root / "share" / name / "robots/so101" / URDFS[gripper]
+        for root in (REPO / ".venv", Path(sysconfig.get_path("data")), Path(sys.prefix))
+        for name in ("hebbian-rua", "hebbian-robot-use")
     ]
     for path in candidates:
         if path.is_file():

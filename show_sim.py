@@ -93,13 +93,15 @@ def jaw_touch_angle(m: mujoco.MjModel, part: float, gap: float = 0.003) -> float
         d.qpos[angle_adr] = angle
         mujoco.mj_kinematics(m, d)
         rot = d.xmat[gripper].reshape(3, 3)
-        centre = d.site("tip").xpos + (part / 2 + gap) * rot[:, 0]
+        centre = d.site("tip").xpos + (part / 2 + gap - FIXED_JAW) * rot[:, 0]
         for g, verts in meshes:
             local = (d.geom_xpos[g] + verts @ d.geom_xmat[g].reshape(3, 3).T - centre) @ rot
             if np.any(np.all(np.abs(local) < part / 2, axis=1)):
                 return float(angle)
     raise RuntimeError("the jaws never touch the part")
-GRASP_OFFSET = TABLE["grasp_offset"]  # middle of the jaws, from the fixed jaw face (the tool point)
+GRASP_OFFSET = TABLE["grasp_offset"]  # middle of the jaws, from the fixed jaw face
+GRIPPER = "stock"  # --gripper: or "soft-gripper-camera"
+FIXED_JAW = 0.0  # the fixed jaw face's distance from RUA's tool point, for GRIPPER (table.json grippers)
 TOP_CAMERA = (*TABLE["camera_xy"], TABLE["camera_height"])
 FRONT_CAMERA = (0.62, -0.30, 0.40)
 CLOSE_CAMERA = (0.42, 0.06, 0.12)  # close-up of the gripper over the work zone
@@ -122,7 +124,7 @@ ARM_MISPLACED = (0.0, 0.0)  # --arm-misplaced: the arm's base stands this far of
 
 
 def build_model() -> mujoco.MjModel:
-    spec = mujoco.MjSpec.from_file(str(robot_urdf()))
+    spec = mujoco.MjSpec.from_file(str(robot_urdf(GRIPPER)))
     spec.body("base_link").pos = [*ARM_MISPLACED, 0.0]  # practise calibrate-arm against a known error
     spec.compiler.discardvisual = False
     spec.compiler.fusestatic = False
@@ -351,9 +353,10 @@ class Plant:
         return self.d.xmat[self.gripper_body].reshape(3, 3)
 
     def _jaw_middle(self) -> np.ndarray:
-        """The point between the jaws: the tool point (fixed jaw face) moved toward the moving jaw."""
+        """The point between the jaws: the fixed jaw face moved toward the moving jaw. The tool
+        point ("tip") is on that face for the stock jaws, FIXED_JAW from it for the soft gripper."""
         closing = self.d.xmat[self.gripper_body].reshape(3, 3)[:, 0]  # gripper link +x
-        return self.d.site("tip").xpos + GRASP_OFFSET * closing
+        return self.d.site("tip").xpos + (GRASP_OFFSET - FIXED_JAW) * closing
 
     def _grasp_logic(self) -> None:
         tip = self._jaw_middle()
@@ -372,7 +375,7 @@ class Plant:
                 mid = self.block_mocap[best]
                 closing = self.d.xmat[self.gripper_body].reshape(3, 3)[:, 0]
                 closing = np.array([closing[0], closing[1], 0.0]) / (np.hypot(closing[0], closing[1]) or 1.0)
-                face = self.d.site("tip").xpos
+                face = self.d.site("tip").xpos - FIXED_JAW * closing
                 across = float(np.dot(self.d.mocap_pos[mid] - face, closing))
                 self.d.mocap_pos[mid] = self.d.mocap_pos[mid] - (across - HALF) * closing
                 # remembered in the gripper's own frame, so the part turns with the wrist
@@ -534,8 +537,12 @@ def main() -> None:
                              "setup would be; practise calibrate-arm against it (e.g. 0.008,-0.006)")
     parser.add_argument("--scene", choices=sorted(SCENES), default="blocks",
                         help="blocks: the first practice; sorting: the parts-sorting demo job")
+    parser.add_argument("--gripper", choices=sorted(TABLE["grippers"]), default="stock",
+                        help="stock jaws, or Hebbian's soft gripper with the wrist camera (start the "
+                             "station with its profile: SIM_GRIPPER=soft ./start.sh sorting does both)")
     args = parser.parse_args()
-    global BLOCKS, SCENE_NAME, SCENE_MARKS, ARM_MISPLACED
+    global BLOCKS, SCENE_NAME, SCENE_MARKS, ARM_MISPLACED, GRIPPER, FIXED_JAW
+    GRIPPER, FIXED_JAW = args.gripper, TABLE["grippers"][args.gripper]["fixed_jaw_from_tool"]
     BLOCKS, SCENE_NAME = SCENES[args.scene], args.scene
     ARM_MISPLACED = tuple(float(v) for v in args.arm_misplaced.split(","))
     SCENE_MARKS = {name: ("red" if mark == RED_MARK else "blue" if mark == BLUE_MARK else None)

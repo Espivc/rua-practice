@@ -48,6 +48,8 @@ if [ "$MODE" = sim ]; then
   open_url http://127.0.0.1:8800/live 1
 elif [ "$MODE" = real ]; then
   have_key || { echo "The real arm needs a Gemini key. Run ./setup.sh key first."; exit 1; }
+  echo "Checking the arm is registered on this computer..."
+  $RUN arm-check || { echo "Fix that and run ./go.sh real again."; exit 1; }
   if [ "$2" = table ]; then
     CAM=table; ./start.sh real "${3:-1}" || exit 1
   else
@@ -132,4 +134,4 @@ while true; do
 done
 
 read -r -p "Stop the station too? [Y/n] " STOP
-case "$STOP" in n|N) echo "Left running." ;; *) pkill -f "rua serve"; pkill -f hebbian-robot-use-media; pkill -f "python show_sim.py"; echo "Stopped." ;; esac
+case "$STOP" in n|N) echo "Left running." ;; *) pkill -f "rua serve"; pkill -f hebbian-robot-use-media; pkill -f hebbian-rua-media; pkill -f "python show_sim.py"; echo "Stopped." ;; esac

@@ -115,6 +115,12 @@ def _check_gemini(r: Report) -> None:
 SIM_PROFILES = ("so101-sim", "so101-socket")  # the simulator profile's name in RUA 0.1.3+, and before
 
 
+def is_simulator(robot: str | None) -> bool:
+    """The station's robot is a simulator: RUA's own profile, or ours built on it
+    (so101-sim-soft-gripper, the simulator with the soft gripper)."""
+    return robot in SIM_PROFILES or str(robot).startswith("so101-sim")
+
+
 def _check_station(r: Report) -> dict | None:
     print("RUA station")
     try:
@@ -124,9 +130,14 @@ def _check_station(r: Report) -> dict | None:
         return None
     arms = state.get("arms", [])
     follower = arms[0] if len(arms) == 1 else {}  # the only arm ("arm" in RUA 0.1.3, "follower" before)
-    simulated = state.get("robot") in SIM_PROFILES
+    simulated = is_simulator(state.get("robot"))
     r.ok(f"station running ({'simulator' if simulated else 'real arm: ' + str(state.get('robot'))}), "
          f"arm {follower.get('mode', 'not found')}")
+    from showme.table import gripper_for, load_table
+    gripper, fixed_jaw = gripper_for(state.get("description", ""), load_table())
+    r.ok({"stock": "gripper: stock SO-101 jaws",
+          "soft-gripper-camera": f"gripper: Hebbian's soft gripper with wrist camera (grasps shift {fixed_jaw * 1000:.0f} mm)"}
+         .get(gripper, f"gripper: {gripper}"))
     if follower.get("mode") in ("fault", "faulted"):
         r.fix("the arm is in a fault", "restart the station; if it repeats, power-cycle the arm")
     return state
@@ -193,13 +204,26 @@ def _check_table(r: Report, real: bool) -> None:
         r.ok(f"arm_offset {table['arm_offset']} (calibrated)")
 
 
+def _check_arm_setup(r: Report) -> None:
+    print("Real arm")
+    from showme.arm_setup import check
+    ready, lines = check()
+    if ready:
+        r.ok(lines[0])
+    else:
+        r.fix(lines[0], " ".join(lines[1:]) or "see ./go.sh real")
+
+
 def doctor(camera_name: str = "sim", practice: bool = False) -> int:
     r = Report()
     _check_setup(r)
     _check_gemini(r)
     station = _check_station(r)
+    real = (station is not None and not is_simulator(station.get("robot"))) or camera_name != "sim"
+    if real and not practice:  # the practice mat is a camera-only test
+        _check_arm_setup(r)
     _check_camera(r, camera_name, station is not None, practice)
-    _check_table(r, real=station is not None and station.get("robot") not in SIM_PROFILES)
+    _check_table(r, real=station is not None and not is_simulator(station.get("robot")))
     print(f"\n{r.fixes} to fix, {r.warnings} warning(s)."
           + (" All good." if not (r.fixes or r.warnings) else ""))
     return r.fixes

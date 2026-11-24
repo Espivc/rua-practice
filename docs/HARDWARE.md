@@ -55,7 +55,7 @@ uv run python show_me_once.py vision-test --camera usb:1
 
 **Why 40 mm parts, and why the row is this wide:**
 - **Easy to see and grip.** At 62 cm a 1080p webcam sees about 2 pixels per millimetre: a part is about 80 pixels across and its 20 mm mark about 40, easy for Gemini to see. Bigger parts are also more forgiving if the camera's estimate of a centre is a few millimetres off.
-- **The arm's reach sets the space, not the paper.** Pointing down, the arm reaches a half-ring 13–24 cm from its base (the grey zone printed on the mat), and hovers at most about 6 cm up. The row uses that whole ring, 34 cm from side to side, and the A3 sheet (42 cm) covers it with the markers in the corners. Moving the arm off the paper would not add space: the reach moves with the arm.
+- **The arm's reach sets the space, not the paper.** Pointing down, the arm reaches a half-ring 14–24 cm from its base (the grey zone printed on the mat), and hovers at most about 6 cm up. The row uses that whole ring, 34 cm from side to side, and the A3 sheet (42 cm) covers it with the markers in the corners. Moving the arm off the paper would not add space: the reach moves with the arm.
 - **Clearance.** The jaws open to 41% for a 40 mm part, so the open jaw is wide. The areas are spaced for it: closest 7.9 mm in the simulator (an earlier, packed layout came within 1.5 mm, which is why it was spread out).
 - **Height.** The jaws hold the part 20 mm up; carried, its bottom is 4 cm up, 15 mm above the tray's 25 mm walls. On the real arm, watch the first pick; the grip check confirms the grip.
 
@@ -90,7 +90,9 @@ uv run python show_me_once.py vision-test --camera usb:1
 | Camera position | Over the arm's centre line, 17 cm in front of the base, lens straight down, arm at the bottom of the picture |
 | Stand's pole | Clamped on the table's side edge, at least 10 cm outside the mat |
 | Mat | Taped flat on all four edges, the arm's base on its printed outline |
-| Work zone | The grey half-ring on the mat, 13–24 cm from the base; part centres and the tray stay inside |
+| Work zone | The grey half-ring on the mat, 14–24 cm from the base; part centres and the tray stay inside |
+| Arm registration | The arm's RUA setup folder on the laptop (`~/.config/rua/so101-arm-configs/arms/<USB serial>/`); check with `show_me_once.py arm-check` |
+| Gripper | Stock jaws or Hebbian's soft gripper with wrist camera: the code reads which from the station and shifts grasps by 5 mm for the soft one. Both pass the simulator checks |
 | Light | Even, from above or both sides; no bright spots on the markers |
 
 Then run `./go.sh real`: it finds the overhead camera by itself and walks through the three checks in order.
