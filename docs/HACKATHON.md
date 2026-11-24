@@ -27,7 +27,7 @@ Participant HQ: https://hebbianrobotics.com/hackathon/hq/
 | Resource | How we use it |
 | --- | --- |
 | [Participant HQ](https://hebbianrobotics.com/hackathon/hq/) | Schedule, judging and submission format above. |
-| [Hebbian RUA SDK](https://github.com/Hebbian-Robotics/rua) | Every arm move goes through it: the station, leases, reach checks, pose previews, the gripper, camera reads. We use release 0.1.3, pinned in `uv.lock`. |
+| [Hebbian RUA SDK](https://github.com/Hebbian-Robotics/rua) | Every arm move goes through it: the station, leases, reach checks, pose previews, the gripper, camera reads. We use release 0.1.5, pinned in `uv.lock`; the code also runs on 0.1.3. |
 | [Gemini 4 Hydrogen for robotics](https://developers.googleblog.com/gemini-hydrogen-for-robotics/) | `gemini-4-hydrogen` runs the agent's steps and finds parts; `gemini-4-carbon` works out the job from a demonstration or a video; `gemini-4-argon` is the automatic fallback. |
 | Google Antigravity Robotics plugin | Not used: see below. |
 

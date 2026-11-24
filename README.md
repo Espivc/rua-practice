@@ -8,7 +8,7 @@
 
 <div align="center">
 
-[![Hebbian RUA SDK](https://img.shields.io/badge/Hebbian-RUA%20SDK%200.1.3-6f42c1)](https://github.com/Hebbian-Robotics/rua)
+[![Hebbian RUA SDK](https://img.shields.io/badge/Hebbian-RUA%20SDK%200.1.5-6f42c1)](https://github.com/Hebbian-Robotics/rua)
 [![Gemini 4](https://img.shields.io/badge/Google-Gemini%204-4285F4?logo=googlegemini&logoColor=white)](https://ai.google.dev)
 [![SO-101](https://img.shields.io/badge/arm-SO--101-FFD21E)](https://huggingface.co/docs/lerobot/so101)
 [![MuJoCo](https://img.shields.io/badge/sim-MuJoCo%204-1f6feb)](https://mujoco.org)
@@ -232,6 +232,8 @@ sim.py, press_test.py  An earlier practice task: pressing buttons on a pump pane
 - **Gemini returns 403:** Google rejects API keys with no restriction. In AI Studio, add an API restriction to the key (Generative Language API).
 - **"Only one program can move the arm at a time":** stop the other command with Ctrl+C, wait a few seconds, try again.
 - **Something stuck:** run `./start.sh show` again; it restarts the station and the simulator.
+- **After updating RUA, or on a new computer:** run `./studies/rua_check.sh`. In about 5 minutes, in the simulator, it checks everything of ours that talks to RUA: reach, teaching by hand, pick and place, and the whole job.
+- **Teaching by hand fails with "Extra inputs are not permitted" after updating RUA:** RUA 0.1.4 changed how the hand's moves are streamed to the arm. `git pull` first: the code now works with both.
 - **"No simulator connected" or "Unknown arm" after updating RUA:** RUA 0.1.3 renamed the simulator profile (`so101-sim`, was `so101-socket`) and the arm (`arm`, was `follower`). `git pull` first: the code now reads both from the station.
 - **Found a problem or have an idea?** Open an [issue](https://github.com/Espivc/rua-practice/issues/new/choose) and pick **Something went wrong** or **Idea or feedback**: the form asks for everything needed. Never paste keys or passwords.
 

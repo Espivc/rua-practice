@@ -15,6 +15,7 @@ import asyncio
 import json
 import threading
 import time
+import uuid
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -29,6 +30,8 @@ RECORDS = Path(__file__).resolve().parent.parent / "records"
 RATE_HZ = 10
 STREAM_SPEED = 1.2  # rad/s while following
 SMOOTHING = 0.35  # 0..1, share of each new hand reading taken (lower = smoother, slower)
+# RUA up to 0.1.3 feeds a stream by resending stream_joints with its id (see Mirror.stream_to).
+OLD_STREAM_API = "stream_command_id" in StationStreamJointsCommand.model_fields
 STREAM_MAX_S = 8.0  # restart the joint stream this often (see Mirror.run)
 HAND_TIMEOUT = 0.6  # s without a reading = hand lost: the arm holds still
 EDGE = 0.2  # hand positions within 20% of the image edge map to the safe box edge
@@ -66,7 +69,8 @@ class Mirror:
         self.robot, self.camera, self.shared = robot, camera, shared
         self.box = robot.table["safe_box"]
         self.hover = robot.table["table_z"] + robot.table["hover_height"]
-        self.stream_id: str | None = None
+        self.stream_id = None  # the running stream: its command id (RUA 0.1.3) or operation id (0.1.4 on)
+        self.stream_sequence = 0
         self.stream_started = 0.0
         self.target: tuple[float, float] | None = None
         self.seen_pinches = 0
@@ -90,15 +94,32 @@ class Mirror:
         return list(p.outcome.pose.joints)
 
     async def stream_to(self, x: float, y: float) -> None:
-        cmd = StationStreamJointsCommand(joints=await self.joints_for(x, y), max_joint_speed=STREAM_SPEED,
-                                         gripper_opening=0.0 if self.holding else 1.0,
-                                         stream_command_id=self.stream_id)
-        answer = await self.robot.lease.send(self.robot.arm_name, cmd)
+        """Send the arm's next goal while following the hand.
+
+        RUA changed how a joint stream is fed in 0.1.4. Up to 0.1.3, each goal is a new
+        stream_joints command carrying the stream's id. From 0.1.4, the stream starts with one
+        stream_joints command and later goals go to update_stream_goal with a rising sequence
+        number. This speaks whichever the installed RUA has, so the hand demo works on both.
+        """
+        joints = await self.joints_for(x, y)
+        opening = 0.0 if self.holding else 1.0
+        if OLD_STREAM_API or self.stream_id is None:
+            fields = {"stream_command_id": self.stream_id} if OLD_STREAM_API else {}
+            cmd = StationStreamJointsCommand(joints=joints, max_joint_speed=STREAM_SPEED,
+                                             gripper_opening=opening, **fields)
+            operation = None if OLD_STREAM_API else uuid.uuid4()
+            extra = {} if operation is None else {"operation_id": operation}
+            answer = await self.robot.lease.send(self.robot.arm_name, cmd, **extra)
+        else:
+            self.stream_sequence += 1
+            answer = await self.robot.lease.update_stream_goal(self.stream_id, self.stream_sequence, joints,
+                                                               gripper_opening=opening)
         if type(answer).__name__ != "CommandAccepted":
             self.stream_id = None  # the stream ended (or was refused): the next goal starts a new one
             return
         if self.stream_id is None:
-            self.stream_id = answer.records[0].record.command_id
+            self.stream_id = answer.records[0].record.command_id if OLD_STREAM_API else operation
+            self.stream_sequence = 0
             self.stream_started = time.monotonic()
 
     async def end_stream(self, x: float, y: float) -> None:
