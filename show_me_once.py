@@ -37,6 +37,7 @@ from showme.camera import OverheadCamera
 from showme.skills import Robot
 from showme.table import (
     TableMap,
+    in_safe_box,
     load_table,
     marker_corners,
     new_part_spots,
@@ -73,7 +74,9 @@ async def pick_test() -> None:
 
     async with Robot.connect("pick test") as robot:
         await robot.park()
-        for name in scene()["blocks"]:
+        # Only the parts on the table: a scene keeps the parts it isn't using off the table.
+        on_table = [n for n, b in scene()["blocks"].items() if not b["in_tray"] and in_safe_box(*b["xy"], robot.table)]
+        for name in on_table:
             s = scene()
             await robot.pick_at(*s["blocks"][name]["xy"])
             await robot.drop_at(*s["tray"]["xy"])
