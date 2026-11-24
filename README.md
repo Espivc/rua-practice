@@ -96,7 +96,7 @@ Start the station yourself with `./start.sh show` (wait for READY, then open htt
 
 | Step | Command | What you should see |
 | --- | --- | --- |
-| 1. Camera check | `uv run python show_me_once.py calibrate` | `records/calibration.jpg`: yellow squares on the 4 markers, a blue box around the work zone |
+| 1. Camera check | `uv run python show_me_once.py calibrate` | `records/calibration.jpg`: yellow squares on the 4 markers, a blue outline around the work zone |
 | 2. Pick test | `uv run python show_me_once.py pick-test` | The arm puts all 3 blocks in the tray |
 | 3. Show | `uv run python show_me_once.py mirror` | Open http://127.0.0.1:8810/hand and show the task with your hand |
 | 4. Understand | `uv run python show_me_once.py understand` | `Task: Put the purple block in the blue tray` |
@@ -136,13 +136,13 @@ curl -X POST 127.0.0.1:8800/move -d '{"name":"purple","x":0.15,"y":0.06}'  # mov
 curl -X POST 127.0.0.1:8800/move -d '{"name":"tray","x":0.17,"y":-0.06}'   # move the tray
 ```
 
-Keep blocks and the tray inside the work zone: x 0.13 to 0.23 m, y −0.13 to 0.13 m.
+Keep block and tray centres inside the work zone: x 0.10 to 0.25 m, y −0.17 to 0.17 m, and 0.13 to 0.24 m from the base (the grey half-ring on the mat).
 
 </details>
 
 ## Hardware for the real arm
 
-The organisers provide the SO-101 arm. We bring an overhead USB webcam on a boom stand, the printed A3 mat, and 3D-printed parts: green 3 cm cubes, two with a red mark (rejects), one with a blue mark (the part the robot has never seen), and a blue reject tray. The mat has three areas in a row: NEW PARTS, OK and REJECT TRAY; the robot picks only from NEW PARTS, where the open gripper has room. The simulator draws the parts and the layout from the same numbers, so the pictures here match the real table. The marks are printed with a colour change, so there are no stickers.
+The organisers provide the SO-101 arm. We bring an overhead USB webcam on a boom stand, the printed A3 mat, and 3D-printed parts: green 4 cm cubes, two with a red mark (rejects), one with a blue mark (the part the robot has never seen), and a blue reject tray. The mat has three areas in a row: NEW PARTS, OK and REJECT TRAY; the robot picks only from NEW PARTS, where the open gripper has room. The simulator draws the parts and the layout from the same numbers, so the pictures here match the real table. The marks are printed with a colour change, so there are no stickers.
 
 **The bill of materials: [docs/BOM.pdf](docs/BOM.pdf). The STL files, how to print the colour marks, and a to-scale drawing of the mat: [docs/HARDWARE.md](docs/HARDWARE.md).** Rules, schedule and how we use the hackathon's resources: [docs/HACKATHON.md](docs/HACKATHON.md).
 
@@ -204,10 +204,10 @@ sim.py, press_test.py  An earlier practice task: pressing buttons on a pump pane
 
 ## Limitations
 
-- **Small reach pointing down.** The SO-101 can only hover about 6 cm above the table, between 13 and 23 cm in front of its base. That sets the work zone and the tray height.
+- **Small reach pointing down.** The SO-101 can only hover about 6 cm above the table, in a half-ring 13–24 cm from its base. That sets the work zone (the grey area on the mat) and the tray height.
 - **Simplified grasping in the simulator.** A block sticks to the jaws when they close around it. Real printed cubes can slip, so the real arm still needs the grip check.
 - **2D understanding.** Gemini reasons from a top-down photo; heights come from `table.json`, not from depth sensing.
-- **One part size per job** for now: grip height, jaw opening and the camera's height correction all come from one part size in `table.json` (3 cm).
+- **One part size per job** for now: grip height, jaw opening and the camera's height correction all come from one part size in `table.json` (4 cm).
 
 ## Where we're heading
 

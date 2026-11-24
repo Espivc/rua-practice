@@ -160,5 +160,37 @@ def tray_slots(tray: dict, table: dict | None = None) -> list[tuple[float, float
 
 
 def in_safe_box(x: float, y: float, table: dict | None = None) -> bool:
+    """Inside the work zone: the box, and (if "reach_r" is given) the arm's reach pointing
+    straight down, a half-ring around its base from reach_r[0] to reach_r[1]."""
     box = (table or load_table())["safe_box"]
-    return box["x"][0] <= x <= box["x"][1] and box["y"][0] <= y <= box["y"][1]
+    if not (box["x"][0] <= x <= box["x"][1] and box["y"][0] <= y <= box["y"][1]):
+        return False
+    if "reach_r" in box:
+        r = (x * x + y * y) ** 0.5
+        return box["reach_r"][0] <= r <= box["reach_r"][1]
+    return True
+
+
+def clamp_to_zone(x: float, y: float, box: dict) -> tuple[float, float]:
+    """The nearest point inside the work zone (for following a hand)."""
+    x = min(max(x, box["x"][0]), box["x"][1])
+    y = min(max(y, box["y"][0]), box["y"][1])
+    if "reach_r" in box:
+        r = (x * x + y * y) ** 0.5 or 1e-9
+        target = min(max(r, box["reach_r"][0]), box["reach_r"][1])
+        x, y = x * target / r, y * target / r
+    return x, y
+
+
+def work_zone_polygon(table: dict | None = None, step: float = 0.001) -> list[tuple[float, float]]:
+    """The work zone's outline as table points, for drawing (the box, cut to the reach)."""
+    import cv2
+
+    table = table or load_table()
+    box = table["safe_box"]
+    xs = np.arange(box["x"][0], box["x"][1] + step / 2, step)
+    ys = np.arange(box["y"][0], box["y"][1] + step / 2, step)
+    mask = np.array([[in_safe_box(x, y, table) for y in ys] for x in xs], dtype=np.uint8)
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    biggest = max(contours, key=cv2.contourArea)[:, 0, :]
+    return [(float(xs[i]), float(ys[j])) for j, i in biggest]
