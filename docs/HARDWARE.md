@@ -2,6 +2,8 @@
 
 The organisers provide the SO-101 arm only. Everything else on this page we bring.
 
+**The full bill of materials: [BOM.pdf](BOM.pdf)** (printable) or [BOM.md](BOM.md).
+
 ## Buy (3 items, about S$51 estimated)
 
 | Item | Qty | Spec | Notes |

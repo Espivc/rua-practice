@@ -144,7 +144,7 @@ Keep blocks and the tray inside the work zone: x 0.13 to 0.23 m, y −0.13 to 0.
 
 The organisers provide the SO-101 arm. We bring an overhead USB webcam on a boom stand, the printed A3 mat, and 3D-printed parts: green 3 cm cubes, two with a red mark (rejects), one with a blue mark (the part the robot has never seen), and a blue reject tray. The mat has three areas in a row: NEW PARTS, OK and REJECT TRAY; the robot picks only from NEW PARTS, where the open gripper has room. The simulator draws the parts and the layout from the same numbers, so the pictures here match the real table. The marks are printed with a colour change, so there are no stickers.
 
-**The full list, the STL files, how to print the colour marks, and a to-scale drawing of the mat: [docs/HARDWARE.md](docs/HARDWARE.md).** Rules, schedule and how we use the hackathon's resources: [docs/HACKATHON.md](docs/HACKATHON.md).
+**The bill of materials: [docs/BOM.pdf](docs/BOM.pdf). The STL files, how to print the colour marks, and a to-scale drawing of the mat: [docs/HARDWARE.md](docs/HARDWARE.md).** Rules, schedule and how we use the hackathon's resources: [docs/HACKATHON.md](docs/HACKATHON.md).
 
 ## The printed mat
 
@@ -191,7 +191,7 @@ table.json           Table layout: the one source for the simulator, the code an
 print_mat.py         Makes mat_A3.pdf (and the A4 practice mat) from table.json
 video_shots.json     The demo video's shot list
 cad/                 STL files for the printed parts, made from table.json (make_stl.py)
-docs/                Hardware list and print guide (with a to-scale drawing); hackathon rules and resources; Option B (Antigravity)
+docs/                Bill of materials (BOM.pdf), hardware and print guide (with a to-scale drawing); hackathon rules and resources; Option B (Antigravity)
 media/readme/        README pictures; make_media.py re-takes them from a simulator run
 .agents/, AGENTS.md  Instructions for AI coding agents (Antigravity) operating this project
 setup.sh             Once: installs the packages, saves your Gemini key, checks the setup
