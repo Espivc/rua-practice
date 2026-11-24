@@ -16,6 +16,7 @@ Then, in another terminal tab:
   uv run python show_me_once.py eval --runs 20  (simulator) score the agent on random tables, hands-off
   uv run python show_me_once.py vision-test --camera usb:1   no arm needed: how well Gemini finds real objects on the mat
   uv run python show_me_once.py find-camera   which USB camera sees the mat? prints e.g. usb:1 (no arm or station needed)
+  uv run python show_me_once.py arm-check     real arm: is the plugged-in SO-101 registered on this computer? (no station needed)
   uv run python show_me_once.py doctor        check key, Gemini models, station, camera and markers (add --camera)
   uv run python show_me_once.py make-video    build the 1-minute demo video from film/ and video_shots.json
   uv run python show_me_once.py record-sim --out film/4_do.mp4 --seconds 25   record simulator footage
@@ -27,6 +28,7 @@ or --camera usb:1 to read a USB webcam directly (on a Mac, usb:0 is usually the 
 import argparse
 import asyncio
 import json
+import sys
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -148,7 +150,7 @@ def find_camera(practice: bool) -> int:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=["calibrate", "pick-test", "mirror", "understand", "do", "agent", "sim-demo", "calibrate-arm", "eval", "vision-test", "grip-check", "make-video", "record-sim", "doctor", "find-camera"])
+    parser.add_argument("step", choices=["calibrate", "pick-test", "mirror", "understand", "do", "agent", "sim-demo", "calibrate-arm", "eval", "vision-test", "grip-check", "make-video", "record-sim", "doctor", "find-camera", "arm-check"])
     parser.add_argument("--camera", default="sim", help="'sim' (default), a RUA camera name such as 'table', or usb:N for a USB webcam read directly")
     parser.add_argument("--record", help="Show record folder name in records/ (default: the latest)")
     parser.add_argument("--fake-gemini", action="store_true",
@@ -195,6 +197,9 @@ def main() -> None:
     elif args.step == "grip-check":
         from showme.grip_check import grip_check
         asyncio.run(grip_check(args.camera, assume_yes=args.yes))
+    elif args.step == "arm-check":
+        from showme.arm_setup import main as arm_check
+        sys.exit(arm_check())
     elif args.step == "vision-test":
         from showme.vision_test import vision_test
         asyncio.run(vision_test(args.camera, runs=args.runs or 1, fake=args.fake_gemini, practice=args.practice_mat))

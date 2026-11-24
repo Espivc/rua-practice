@@ -18,7 +18,7 @@ from hebbian_rua import StationClient
 from hebbian_rua.client.contract.station_api import ArmMode, GraspOrientation, PreviewRefused
 from hebbian_rua.client.station_types import LeaseHeldElsewhere
 
-from showme.table import in_safe_box, load_table
+from showme.table import gripper_for, in_safe_box, load_table
 
 STATION = "http://127.0.0.1:8792"
 PARK = [1.7, -1.6, 1.3, 1.4, 0.0]  # turned to the side, off the mat and out of the overhead view
@@ -51,6 +51,7 @@ class Robot:
         self.arm = station.arm(arm_name)  # reads, previews, enable
         self.move = lease.arm(arm_name)  # motion needs the lease
         self.table = load_table()
+        self.gripper, self.fixed_jaw = "stock", 0.0  # set from the station in connect()
         self._yaw_cache: dict[tuple[float, float], GraspOrientation] = {}
         self._warned_no_opening = False
 
@@ -85,7 +86,10 @@ class Robot:
                     enabled = await arm.enable()
                     if not enabled.completed:
                         raise SkillError(f"Could not enable the arm: {enabled.outcome.value} {enabled.detail}")
-                yield cls(station, lease, arm_name)
+                robot = cls(station, lease, arm_name)
+                description = getattr(await station.state(), "description", "") or ""
+                robot.gripper, robot.fixed_jaw = gripper_for(description, robot.table)
+                yield robot
             finally:
                 await holding.__aexit__(None, None, None)
 
@@ -135,7 +139,8 @@ class Robot:
         pushed the part against the fixed jaw, so a held part's centre is half a part from the
         fixed jaw, which is what drops use. Which way the jaws face depends on the twist, so it
         is read from RUA's own preview."""
-        d = self.table["grasp_offset"] if offset is None else offset
+        # offsets are measured from the fixed jaw; RUA's tool point is fixed_jaw from it
+        d = (self.table["grasp_offset"] if offset is None else offset) - self.fixed_jaw
         z = self.table["table_z"] + self.table["grasp_height"]
         # table position -> the arm's own frame: correct for where its base really stands
         ox, oy = self.table.get("arm_offset", (0.0, 0.0))

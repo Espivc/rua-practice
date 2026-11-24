@@ -8,6 +8,9 @@
 #   ./start.sh real 1   the REAL arm (plugged in by USB) and USB camera 1 as the "table" camera;
 #                       then add --camera table to the commands. Leave out the number for no camera.
 #
+#   SIM_GRIPPER=soft ./start.sh sorting   the simulator with Hebbian's soft gripper and wrist
+#                       camera instead of the stock jaws (the station and the simulator both)
+#
 # Works on macOS and on Linux/WSL. Logs go to logs/station.log and logs/sim.log.
 cd "$(dirname "$0")"
 MODE="${1:-panel}"; shift 2>/dev/null
@@ -20,7 +23,7 @@ case "$MODE" in
   *) echo "usage: ./start.sh [panel|show|sorting|real [camera number]]"; exit 1 ;;
 esac
 
-pkill -f "rua serve"; pkill -f hebbian-robot-use-media; pkill -f "python sim.py"; pkill -f "python show_sim.py"; sleep 1
+pkill -f "rua serve"; pkill -f hebbian-robot-use-media; pkill -f hebbian-rua-media; pkill -f "python sim.py"; pkill -f "python show_sim.py"; sleep 1
 rm -rf /tmp/rua-station && mkdir -p /tmp/rua-station logs
 
 # setsid keeps the processes alive after this script exits on Linux; macOS has no setsid.
@@ -30,8 +33,13 @@ if [ "$MODE" = real ]; then
   background uv run rua serve --profile auto $CAMERA --work-directory /tmp/rua-station > logs/station.log 2>&1 &
 else
   # RUA 0.1.3 calls its simulator profile so101-sim; earlier versions called it so101-socket.
-  PROFILES="$(uv run python -c 'import sysconfig; print(sysconfig.get_path("data"))' 2>/dev/null)/share/hebbian-robot-use/profiles"
-  SIM_PROFILE=so101-sim; [ -f "$PROFILES/so101-sim.toml" ] || SIM_PROFILE=so101-socket
+  # Its install folder is share/hebbian-robot-use up to 0.1.5 and share/hebbian-rua after.
+  DATA="$(uv run python -c 'import sysconfig; print(sysconfig.get_path("data"))' 2>/dev/null)/share"
+  SIM_PROFILE=so101-socket
+  for D in "$DATA/hebbian-rua" "$DATA/hebbian-robot-use"; do [ -f "$D/profiles/so101-sim.toml" ] && SIM_PROFILE=so101-sim; done
+  if [ "${SIM_GRIPPER:-stock}" = soft ]; then
+    SIM_PROFILE="$PWD/rua_sim/profiles/so101-sim-soft-gripper.toml"; EXTRA="$EXTRA --gripper soft-gripper-camera"
+  fi
   echo "Simulator profile: $SIM_PROFILE"
   background uv run rua serve --profile $SIM_PROFILE --work-directory /tmp/rua-station > logs/station.log 2>&1 &
   sleep 3

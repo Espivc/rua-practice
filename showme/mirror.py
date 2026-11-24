@@ -71,6 +71,7 @@ class Mirror:
         self.hover = robot.table["table_z"] + robot.table["hover_height"]
         self.stream_id = None  # the running stream: its command id (RUA 0.1.3) or operation id (0.1.4 on)
         self.stream_sequence = 0
+        self.yaw = None  # the jaws' twist while following the hand (see joints_for)
         self.stream_started = 0.0
         self.target: tuple[float, float] | None = None
         self.seen_pinches = 0
@@ -88,8 +89,19 @@ class Mirror:
         print(f"[mirror] {message}", flush=True)
 
     async def joints_for(self, x: float, y: float) -> list[float]:
-        """Arm joints that hover the middle of the jaws over (x, y)."""
-        tx, ty, o = await self.robot.grasp_pose(x, y)
+        """Arm joints that hover the middle of the jaws over (x, y).
+
+        Keeps the twist of the last goal while it still reaches: choosing afresh each time
+        can flip it by 180 degrees between two goals near the edge of the reach, which swings
+        the wrist half a turn while the hand barely moved.
+        """
+        try:
+            tx, ty, o = await self.robot.grasp_pose(x, y, yaw=self.yaw)
+        except SkillError:
+            if self.yaw is None:
+                raise
+            tx, ty, o = await self.robot.grasp_pose(x, y)
+        self.yaw = o.jaw_yaw_degrees
         p = await self.robot.arm.preview_pose([tx, ty, self.hover], o)
         return list(p.outcome.pose.joints)
 

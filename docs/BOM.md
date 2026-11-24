@@ -17,7 +17,7 @@ Buy 3 items, about S$51 (estimated) | 3D print 7 parts | print 5 mats on paper |
 | Parts | Odd part (blue mark) | 1 | 3D print | part_cube_marked_40mm.stl in green; colour change to BLUE at 40.0 mm prints the mark |  | The part the robot has never seen, so it asks "can you show me?" | In the slicer, add a colour change (filament change) at 40.0 mm. |
 | Parts | Reject part (red mark) | 2 | 3D print | part_cube_marked_40mm.stl in green; colour change to RED at 40.0 mm prints the mark |  | Shown as rejects in the demo: "red marks go in the tray" | Print both in one job. |
 | Parts | PLA filament | 3 | Have | Green for the cubes; red and blue for the marks (a few grams each); blue for the tray |  | Everything printed, nothing to stick on | Check you have green, red and blue. |
-| Arm | SO-101 arm with power supply and USB cable | 1 | Provided at event | One per team |  | Driven through Hebbian's RUA station | Confirm with the organisers what comes with it. |
+| Arm | SO-101 arm with power supply and USB cable | 1 | Provided at event | One per team |  | Driven through Hebbian's RUA station | Ask the organisers for the arm's RUA setup folder (setup.toml and calibration.json, named after its USB serial) for your laptop, and which gripper it has (stock or soft). show_me_once.py arm-check tells you if it's registered. |
 | Arm | Small G-clamps | 2 | Buy | Opening 5 cm or more | 10 | Hold the arm's base on its printed outline | Bring them in case none are provided. Don't modify the organisers' arm. |
 
 PDF: [BOM.pdf](BOM.pdf). Made by [make_bom.py](make_bom.py) from [BOM.csv](BOM.csv).

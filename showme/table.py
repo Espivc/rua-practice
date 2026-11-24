@@ -22,6 +22,18 @@ def load_table(path: Path = TABLE_FILE) -> dict:
     return json.loads(path.read_text())
 
 
+def gripper_for(description: str, table: dict) -> tuple[str, float]:
+    """(gripper name, fixed jaw's distance from RUA's tool point) for the station's arm.
+
+    The station's description names the soft gripper; anything else is the stock jaws.
+    """
+    grippers = table.get("grippers", {})
+    for name, g in grippers.items():
+        if g.get("station_says") and g["station_says"] in (description or ""):
+            return name, g["fixed_jaw_from_tool"]
+    return "stock", grippers.get("stock", {}).get("fixed_jaw_from_tool", 0.0)
+
+
 def marker_corners(table: dict, marker_id: int) -> np.ndarray:
     """4x2 table positions (m) of a marker's corners in ArUco order: top-left, top-right,
     bottom-right, bottom-left as printed. Printed 'up' points away from the arm (+x) and
