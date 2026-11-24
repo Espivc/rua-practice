@@ -10,7 +10,7 @@ Everything comes from table.json and the simulator's tray size, so it stays true
 import sys
 from pathlib import Path
 
-from PIL import ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -18,7 +18,7 @@ from print_mat import render_mat
 from showme.table import load_table, new_part_spots, ok_slots, tray_slots
 
 DPI = 60
-JAW_REACH = (0.035, 0.030, 0.007)  # m from a part's centre when picking: toward -y, toward +y, along x
+JAW_REACH = (0.046, 0.038, 0.008)  # m from a part's centre when picking: toward -y, toward +y, along x
                                    # (measured in the simulator: show_sim.py jaw clearance)
 
 
@@ -78,9 +78,18 @@ def main() -> None:
     down, up, side = JAW_REACH
     (a, b), (c, e) = at(x + side, y + up), at(x - side, y - down)
     d.rectangle([a, b, c, e], outline=(230, 120, 0), width=3)
-    d.text((c + 4, b), "gripper's room\nwhen picking", fill=(230, 120, 0), font=ImageFont.load_default(size=12))
+    d.text((a, e + 3), "gripper's room when picking", fill=(230, 120, 0), font=ImageFont.load_default(size=12))
+    # The tray's own label on the mat sits under the parts in this drawing: name it below the tray.
+    half = tray_def["inner"] / 2 + tray_def["wall"]
+    u, v = at(tray_def["xy"][0] - half, tray_def["xy"][1])
+    d.text((u, v + 4), "REJECT TRAY", fill=rgb(parts["tray_rgb"]), anchor="mt", font=ImageFont.load_default(size=14))
+    # The caption goes on a strip under the paper, so it covers nothing printed on the mat.
+    framed = Image.new("RGB", (img.width, img.height + 34), "white")
+    framed.paste(img, (0, 0))
+    img, d = framed, ImageDraw.Draw(framed)
+    d.line([(0, img.height - 34), (img.width, img.height - 34)], fill="grey")
     font = ImageFont.load_default(size=16)
-    d.text((10, img.height - 24), f"To scale: A3 mat {w_mm} x {h_mm} mm, parts {table['block_height'] * 1000:.0f} mm, "
+    d.text((10, img.height - 25), f"To scale: A3 mat {w_mm} x {h_mm} mm, parts {table['block_height'] * 1000:.0f} mm, "
            f"tray {(table['tray']['inner'] + 2 * table['tray']['wall']) * 1000:.0f} mm outside. "
            "End of the demo: 2 plain in OK, 2 red + 1 blue in the tray.", fill="black", font=font)
     out = Path(__file__).with_name("layout_to_scale.png")

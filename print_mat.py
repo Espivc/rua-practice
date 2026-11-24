@@ -14,7 +14,7 @@ from pathlib import Path
 import cv2
 from PIL import Image, ImageDraw, ImageFont
 
-from showme.table import aruco_dictionary, load_table, zone_half
+from showme.table import aruco_dictionary, load_table, work_zone_polygon, zone_half
 
 HERE = Path(__file__).resolve().parent
 PRACTICE_TABLE = HERE / "table_a4_practice.json"
@@ -50,15 +50,13 @@ def render_mat(dpi: int = DPI, table: dict | None = None) -> Image.Image:
 
     # work zone: where the cube and the tray must be
     zone = table["safe_box"]
-    z0, z1 = at(zone["x"][1], zone["y"][1]), at(zone["x"][0], zone["y"][0])
-    d.rectangle([z0, z1], fill=ZONE_FILL, outline=ZONE, width=mm(0.8))
-    d.text((z0[0] + mm(3), z0[1] + mm(2)), "PRACTICE AREA" if practice else "WORK ZONE",
-           fill=ZONE, font=font)
-    d.text((z0[0] + mm(3), z1[1] + mm(2)),
-           "Put test objects here" if practice
-           else "The arm can only reach 13-23 cm in front of its base when pointing down",
-           fill=QUIET, font=small)
-
+    outline = [at(x, y) for x, y in work_zone_polygon(table)]  # the box cut to the arm's reach
+    d.polygon(outline, fill=ZONE_FILL, outline=ZONE, width=mm(0.8))
+    # Labels go where nothing else is printed: the title in the gap under the zone's top
+    # edge (between the OK area and the tray), the reach note under the zone's inner arc.
+    top = min(p[1] for p in outline)
+    u, _ = at(zone["x"][1], -0.005)
+    d.text((u, top + mm(3)), "PRACTICE AREA" if practice else "WORK ZONE", fill=ZONE, font=font, anchor="mt")
     # OK area: where good parts go in the sorting job
     ok = table["ok_zone"]
     hx, hy = zone_half(ok)
@@ -94,6 +92,24 @@ def render_mat(dpi: int = DPI, table: dict | None = None) -> Image.Image:
             d.line([(a, y), (a, min(y + dash, e))], fill=INK, width=mm(0.6))
             d.line([(c, y), (c, min(y + dash, e))], fill=INK, width=mm(0.6))
         d.text(((a + c) / 2, (b + e) / 2), "REJECT TRAY", fill=QUIET, font=font, anchor="mm")
+
+    # The reach note goes under everything printed in the zone (the areas can reach past
+    # the grey: only part centres must stay inside it).
+    lows = [zone["x"][0], *(zone.get("reach_r", [])[:1])]
+    for key in ("ok_zone", "new_zone"):
+        if key in table:
+            lows.append(table[key]["xy"][0] - zone_half(table[key])[0])
+    if "tray" in table:
+        lows.append(table["tray"]["xy"][0] - table["tray"]["inner"] / 2 - table["tray"]["wall"])
+    u, v = at(min(lows), 0.0)
+    if practice:
+        d.text((u, v + mm(3)), "Put test objects here", fill=QUIET, font=small, anchor="mt")
+    elif "reach_r" in zone:
+        r0, r1 = zone["reach_r"]
+        d.text((u, v + mm(3)),
+               f"Part centres stay in the grey zone: pointing down, the arm reaches "
+               f"{r0 * 100:.0f}-{r1 * 100:.0f} cm from its base",
+               fill=QUIET, font=small, anchor="mt")
 
     if not practice:
         _draw_base(d, at, mm, mat, font)

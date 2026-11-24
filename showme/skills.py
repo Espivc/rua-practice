@@ -117,7 +117,8 @@ class Robot:
     def _guard(self, x: float, y: float) -> None:
         if not in_safe_box(x, y, self.table):
             box = self.table["safe_box"]
-            raise SkillError(f"({x:.3f}, {y:.3f}) is outside the safe box x {box['x']} y {box['y']}")
+            reach = f", {box['reach_r'][0] * 100:.0f}-{box['reach_r'][1] * 100:.0f} cm from the base" if "reach_r" in box else ""
+            raise SkillError(f"({x:.3f}, {y:.3f}) is outside the work zone (x {box['x']}, y {box['y']}{reach})")
 
     async def park(self) -> None:
         """Move off the mat so the overhead camera sees everything."""

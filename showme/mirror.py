@@ -23,7 +23,7 @@ from hebbian_rua.client.contract.station_api import ArmMode, StationStreamJoints
 
 from showme.camera import OverheadCamera
 from showme.skills import Robot, SkillError
-from showme.table import TableMap
+from showme.table import TableMap, clamp_to_zone
 
 RECORDS = Path(__file__).resolve().parent.parent / "records"
 RATE_HZ = 10
@@ -58,7 +58,7 @@ def hand_to_table(hx: float, hy: float, box: dict) -> tuple[float, float]:
     up = 1 - unit(hy)
     y = box["y"][1] - right * (box["y"][1] - box["y"][0])
     x = box["x"][0] + up * (box["x"][1] - box["x"][0])
-    return x, y
+    return clamp_to_zone(x, y, box)  # keep inside the arm's reach
 
 
 class Mirror:

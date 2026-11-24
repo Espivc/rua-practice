@@ -42,6 +42,7 @@ from showme.table import (
     new_part_spots,
     ok_slots,
     tray_slots,
+    work_zone_polygon,
 )
 
 RECORDS = Path(__file__).resolve().parent / "records"
@@ -56,17 +57,14 @@ async def calibrate(camera_name: str) -> None:
     tm = TableMap.from_image(rgb, table)
     img = Image.fromarray(rgb)
     draw = ImageDraw.Draw(img)
-    box = table["safe_box"]
-    corners = [(box["x"][1], box["y"][1]), (box["x"][1], box["y"][0]),
-               (box["x"][0], box["y"][0]), (box["x"][0], box["y"][1])]
-    draw.polygon([tm.table_to_pixel(x, y) for x, y in corners], outline=(0, 200, 255), width=3)
+    draw.polygon([tm.table_to_pixel(x, y) for x, y in work_zone_polygon(table)], outline=(0, 200, 255), width=3)
     for mid in table["markers"]["centres"]:
         draw.polygon([tm.table_to_pixel(x, y) for x, y in marker_corners(table, int(mid))],
                      outline=(255, 255, 0), width=3)
     RECORDS.mkdir(exist_ok=True)
     img.save(RECORDS / "calibration.jpg")
     print("Found the mat markers. Saved records/calibration.jpg: yellow squares should sit on the markers,")
-    print("and the blue box is the work zone where the cube and the tray must stay.")
+    print("and the blue outline is the work zone (the grey area on the mat): part and tray centres stay inside.")
 
 
 async def pick_test() -> None:
