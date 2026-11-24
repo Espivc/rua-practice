@@ -140,15 +140,23 @@ class Robot:
         # table position -> the arm's own frame: correct for where its base really stands
         ox, oy = self.table.get("arm_offset", (0.0, 0.0))
         x, y = x - ox, y - oy
-        tx, ty = x, y
-        for _ in range(4):
-            o = await self.down_orientation(tx, ty, yaw)
-            p = await self.arm.preview_pose([tx, ty, z], o)
-            dx, dy = jaw_direction(p.outcome.pose.quaternion)
-            nx, ny = x - d * dx, y - d * dy
-            if abs(nx - tx) < 2e-4 and abs(ny - ty) < 2e-4:
-                return round(tx, 4), round(ty, 4), o
-            tx, ty = nx, ny
+        # One twist at a time: where the tool goes depends on the twist (the jaws face the
+        # other way at -90 than at 90), so choosing the twist afresh at each step could flip
+        # between two twists forever near the edge of the reach. A twist fits when the tool
+        # point it needs can be reached with that same twist.
+        for candidate in ([yaw] if yaw is not None else YAWS):
+            tx, ty = x, y
+            try:
+                for _ in range(4):
+                    o = await self.down_orientation(tx, ty, candidate)
+                    p = await self.arm.preview_pose([tx, ty, z], o)
+                    dx, dy = jaw_direction(p.outcome.pose.quaternion)
+                    nx, ny = x - d * dx, y - d * dy
+                    if abs(nx - tx) < 2e-4 and abs(ny - ty) < 2e-4:
+                        return round(tx, 4), round(ty, 4), o
+                    tx, ty = nx, ny
+            except SkillError:
+                continue  # this twist can't reach the tool point it needs: try the next
         raise SkillError(f"no steady way to put the jaws around ({x:.3f}, {y:.3f})")
 
     async def jaw_axis(self, x: float, y: float, yaw: float | None = None) -> tuple[float, float]:

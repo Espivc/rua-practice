@@ -47,6 +47,8 @@ uv run python show_me_once.py vision-test --camera usb:1
 
 **Why the areas are spaced like this.** The jaws close sideways, along the row, and the open gripper is wider than the part. The simulator measures the real gripper's shape against every part and the tray walls (`show_sim.py`, "jaw clearance"); the test bench fails any run where the gripper would touch something. Picking a 40 mm part takes about 46 mm toward the tray side and 38 mm the other way from its centre, but only 8 mm along the arm's reach (the orange box above). The areas are placed so that every pick and every place keeps at least 7.9 mm clear of everything, with the tray up to 5 mm off its outline and new parts put down up to 6 mm off their spot: 20 of 20 bench runs passed.
 
+**The whole grey zone is reachable.** [`studies/reach_check.py`](../studies/reach_check.py) asks the arm's planner for a pick and a put-down every centimetre across the zone (382 points): all reachable. Run it again after changing `safe_box` or the part size.
+
 **How parts are put down** ([`studies/drop_test.md`](../studies/drop_test.md), real physics, 300 drops per row):
 - **OK area: placed gently.** The arm lowers the part to 15 mm above the mat before letting go: 98–100% end within 1 cm of their spot, none tip over. Dropped from 4 cm instead, only 58% would stay in their spot on a bouncy landing.
 - **Reject tray: dropped from above its walls.** Every part stays in the tray and none land on their side: 93–100% end within 1 cm of their slot.
