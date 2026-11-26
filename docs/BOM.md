@@ -1,6 +1,6 @@
 # Hardware BOM
 
-Buy 3 items, about S$51 (estimated) | 3D print 7 parts | print 5 mats on paper | the organisers provide the SO-101 arm. STL files in cad/stl; sizes from table.json. 24 Nov 2026.
+Buy 3 items, about S$51 (estimated) | 3D print 7 parts | print 5 mats on paper | the organisers provide the SO-101 arm. STL files in cad/stl; sizes from table.json. 26 Nov 2026.
 
 | Group | Item | Qty | Get it | Spec | Est. cost (S$) | Why it matters | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -19,5 +19,6 @@ Buy 3 items, about S$51 (estimated) | 3D print 7 parts | print 5 mats on paper |
 | Parts | PLA filament | 3 | Have | Green for the cubes; red and blue for the marks (a few grams each); blue for the tray |  | Everything printed, nothing to stick on | Check you have green, red and blue. |
 | Arm | SO-101 arm with power supply and USB cable | 1 | Provided at event | One per team |  | Driven through Hebbian's RUA station | Ask the organisers for the arm's RUA setup folder (setup.toml and calibration.json, named after its USB serial) for your laptop, and which gripper it has (stock or soft). show_me_once.py arm-check tells you if it's registered. |
 | Arm | Small G-clamps | 2 | Buy | Opening 5 cm or more | 10 | Hold the arm's base on its printed outline | Bring them in case none are provided. Don't modify the organisers' arm. |
+| Arm | USB-C to multi-USB-A hub (spare) | 1 | Have | At least 3 USB-A ports and USB-C power pass-through |  | The arm and the cameras all plug in by USB-A. The organisers give one hub per team; this is the spare | Check it has three free USB-A ports, and test at home that the overhead camera shows up through it. |
 
 PDF: [BOM.pdf](BOM.pdf). Made by [make_bom.py](make_bom.py) from [BOM.csv](BOM.csv).
