@@ -56,16 +56,19 @@ Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapor
   <img alt="Show, understand, find, do and check" src="./media/readme/how_it_works.svg" width="900px">
 </p>
 
-1. **Show.** The browser tracks your hand with MediaPipe and streams it to the arm through RUA about 10 times a second; each pinch is logged with where it happened, with an overhead photo before and after. Or film the job on a phone and Gemini watches the clip.
+1. **Show.** Three ways, all about one minute:
+   - **With photos (recommended):** the overhead camera watches the mat. You sort a few parts into OK and the tray with your own hands; it takes BEFORE (the last still picture before anything moved) and AFTER (once the mat has been still for 2 seconds). OpenCV rings every place that changed, each "taken from" or "put down". No arm movement, no video upload, no hand tracking.
+   - **By hand:** the browser tracks your hand with MediaPipe and streams it to the arm through RUA about 10 times a second; each pinch is logged with where it happened, with an overhead photo before and after.
+   - **By phone video:** film the job and Gemini watches the clip.
 2. **Understand.** Gemini 4 Carbon gets the demonstration: before and after photos with every grab and drop marked, plus a close-up of each grabbed part; or the video. For a video it watches at 5 frames a second in agentic mode, with sharp stills from the moments the hand paused (usually a grab or a put-down). It lists every move with its time first, then writes the rule, then checks that the rule explains every move, and rewrites it if not.
 3. **Plan.** The agent takes an overhead photo; Gemini 4 Hydrogen points at the parts, OpenCV finds each part's exact centre around that point (the mat is printed in greys, so parts stand out), and the mat's four ArUco markers turn pixels into table positions, with a correction for each part's height. The plan is drawn on the photo and shown before anything moves.
-4. **Do and check.** RUA picks with the gripper pointing straight down and places each part in a free spot, with a grip check after every close and a photo after every placement. Anything new or unclear, the agent asks the person.
+4. **Do and check.** RUA picks with the gripper pointing straight down and places each part in a free spot, with a grip check after every close and a photo after every placement. Anything new or unclear, the agent asks the person, who can type the answer or **point**: at the part, then at where it goes. OpenCV finds the fingertip on the overhead camera (by colour, so shadows don't count), and a close-up of the part goes to Gemini as the example of that kind of part.
 
 ### Where Gemini 4 and the RUA SDK are used
 
 | Step | Gemini 4 | Hebbian's RUA SDK |
 | --- | --- | --- |
-| Learn the job from a hand demonstration or a phone video | Gemini 4 Carbon writes the rule | Streams the hand-mirrored moves to the arm |
+| Learn the job from photos, a hand demonstration or a phone video | Gemini 4 Hydrogen works out the rule from the photos in its first step (the video: Gemini 4 Carbon) | Holds the arm still while hands are on the mat; streams the hand-mirrored moves |
 | Find parts in the overhead photo | Gemini 4 Hydrogen points at them | Reads the overhead camera |
 | Do the job | Gemini 4 Hydrogen writes each step as a short Python cell | Every move: reach checks, pose previews, the lease, the gripper |
 | Show the plan before moving | Gemini 4 Hydrogen lists every pick and place | |
@@ -85,7 +88,7 @@ cd rua-practice
 ./go.sh         # every session: starts the simulator and shows a menu
 ```
 
-`./go.sh` is the whole session in one terminal: it starts the RUA station, opens the pages in your browser, and offers a menu (teach by hand, teach by phone video, do the job, health check). No key yet? Press Enter at the key question: the simulator runs with a stand-in for Gemini. Get a free key at https://aistudio.google.com and add it later with `./setup.sh key`.
+`./go.sh` is the whole session in one terminal: it starts the RUA station, opens the pages in your browser, and offers a menu (teach with photos, teach by hand, teach by phone video, do the job, health check). No key yet? Press Enter at the key question: the simulator runs with a stand-in for Gemini. Get a free key at https://aistudio.google.com and add it later with `./setup.sh key`.
 
 **On the real arm:** plug in the arm and the overhead webcam, lay the mat under the camera, and run `./go.sh real`. It finds the overhead camera by itself (the one that sees the mat's markers), starts the station, runs the health check, and the menu adds the three one-time checks in order: camera and mat, where the arm stands, grip check.
 
@@ -109,6 +112,8 @@ Start the station yourself with `./start.sh show` (wait for READY, then open htt
 **Teach by video instead:** `uv run python show_me_once.py understand --video clip.mp4` lets Gemini watch a short phone clip of the job and write the rule; then run `agent`. Needs a Gemini key.
 
 **Test the vision without the arm:** put the printed mat under a USB webcam with a few objects on it, then run `uv run python show_me_once.py vision-test --camera usb:1` (on a Mac, `usb:0` is usually the built-in camera). Gemini lists every object; you get each one's position on the table, whether the arm can reach and grip it, and a marked photo in `records/vision-<time>/`. Put one object in the middle of the OK square to measure the error in millimetres; add `--runs 3` to see how steady it is. Needs a Gemini key. No A3 printer? Print `mat_A4_practice.pdf` on A4 at 100% and add `--practice-mat`: same markers and an OK square, for camera tests only (the arm needs the A3 mat).
+
+**Try teaching with photos and pointing at home (camera only, no arm, no key):** with the practice mat under the webcam, `uv run python show_me_once.py teach-photos --camera usb:0 --practice-mat` watches the mat: move a few objects with your hands, take your hands away, and after 2 seconds of stillness it saves `records/teach_preview.jpg` with BEFORE and AFTER and every change ringed. `uv run python show_me_once.py point-test --camera usb:0 --practice-mat` prints where you point: hold one finger still for a second.
 
 **Make the 1-minute demo video:** drop your clips into `film/` with the names in `video_shots.json` (`1_show.mp4`, `3_plan.jpg`, ...), add `film/voiceover.m4a` if you have one, then run `uv run python show_me_once.py make-video`. It builds `records/demo.mp4` (60 s, 1080p, captions and title cards) in under a minute; a missing clip becomes a placeholder. `record-sim --out film/4_do.mp4 --seconds 30` records simulator footage; then set `corner_note` to `"Simulator"` in `video_shots.json` so the video says so.
 

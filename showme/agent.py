@@ -32,6 +32,7 @@ import json
 import math
 import os
 import re
+import threading
 import time
 import traceback
 import urllib.request
@@ -51,6 +52,7 @@ from showme.report import build_report
 from showme.skills import Robot, SkillError
 from showme.stage import stage_status
 from showme.table import TableMap, in_safe_box, in_zone, ok_slots, tray_slots
+from showme.watch import area_at, to_rgb, watch_point
 
 MAX_TURNS = 20
 CELL_TIMEOUT_S = 120
@@ -141,9 +143,11 @@ class Robo:
 
     def __init__(self, robot: Robot, camera: OverheadCamera, loop: asyncio.AbstractEventLoop,
                  folder: Path, ask_human=None, show=None, approve_plans: bool = False,
-                 plan_pause: float = 0.0) -> None:
+                 plan_pause: float = 0.0, answers=None) -> None:
         self._robot, self._camera, self._loop, self._folder = robot, camera, loop, folder
         self._ask_human = ask_human
+        self._answers = answers  # a queue the person's answer arrives on: pointing puts its answer there too
+        self.extra_images: list[bytes] = []  # pictures for the model with the next output (a pointed-at part)
         self._show = show or (lambda jpeg: None)  # puts a picture on the agent page
         self._approve_plans, self._plan_pause = approve_plans, plan_pause
         self._plan: list[dict] = []  # the latest plan's moves: pick, place, label, done
@@ -313,9 +317,55 @@ class Robo:
     def ask_human(self, question):
         self.stats["questions"] += 1
         self.log.append(f"ask_human: {question}")
-        answer = str(self._ask_human(str(question)))
+        pointing = None
+        stop = threading.Event()
+        if self._answers is not None:  # the person may also answer by pointing on the mat
+            pointing = asyncio.run_coroutine_threadsafe(self._answer_by_pointing(stop), self._loop)
+
+            def deliver(future):
+                if not stop.is_set() and not future.cancelled() and future.exception() is None and future.result():
+                    self._answers.put(future.result())
+            pointing.add_done_callback(deliver)
+            question = f"{question}\n(Type the answer, or point on the mat: at the part, then at where it goes.)"
+        try:
+            answer = str(self._ask_human(str(question)))
+        finally:
+            stop.set()
+            if pointing:
+                pointing.cancel()
         self.log.append(f"  answer: {answer}")
         return answer
+
+    async def _answer_by_pointing(self, stop) -> str:
+        """Watch the mat for a pointing finger: first at a part, then at the area it goes in.
+        Returns the answer in words; the close-up of the part goes to the model as a picture."""
+        table = self._robot.table
+        await self._robot.park()  # out of the way, and the still picture to compare against
+        ref_jpeg = await self._camera.jpeg()
+        ref = to_rgb(ref_jpeg)
+        table_map = TableMap.from_image(ref, table)
+        part = table["block_height"]
+        x1, y1, _ = await watch_point(self._camera.jpeg, ref, table_map, part, stop=stop.is_set)
+        px, py, _ = refine(ref, table_map, x1, y1, part)  # the centre of the part pointed at
+        u, v = table_map.table_to_pixel_at(px, py, part)
+        crop = closeup(ref_jpeg, u, v, "pointed at")
+        print(f"[pointing] the part at ({px:.3f}, {py:.3f}): now point at where it goes", flush=True)
+        while True:
+            x2, y2, _ = await watch_point(self._camera.jpeg, ref, table_map, 0.0, away_from=(x1, y1), stop=stop.is_set)
+            area = area_at(x2, y2, table)
+            if area and area != "NEW PARTS area":
+                break
+            print("[pointing] point at the OK area or the reject tray", flush=True)
+        if stop.is_set():
+            return ""
+        n = len(list(self._folder.glob("pointed_*.jpg"))) + 1
+        (self._folder / f"pointed_{n}.jpg").write_bytes(crop)
+        self.extra_images.append(crop)
+        self.log.append(f"  pointed: part at ({px:.3f}, {py:.3f}) -> {area}")
+        print(f"[pointing] -> {area}", flush=True)
+        return (f"(answered by pointing) The person pointed at the part at ({px:.3f}, {py:.3f}), then at the {area}: "
+                f"parts like that one go in the {area}. A close-up of the part they pointed at is attached: "
+                "use it as the example of this kind of part.")
 
     def done(self, summary=""):
         self.summary = str(summary)
@@ -617,6 +667,23 @@ class FakeBrain:
 def first_message(record: Path, task: dict | None) -> tuple[str, list[bytes]]:
     """The demonstration as the model sees it: every grab-and-drop the person made (misses
     are never recorded), marked G1/D1, G2/D2... on the before photo, plus the after photo."""
+    if (record / "teach.json").exists():  # taught with photos: BEFORE, AFTER, the changes ringed
+        teach = json.loads((record / "teach.json").read_text())
+        changed = teach.get("changed", [])
+        closeups = [(record / f"closeup_{c['label']}.jpg").read_bytes() for c in changed
+                    if (record / f"closeup_{c['label']}.jpg").exists()][:MAX_CLOSEUPS]
+        text = ("A person showed the job by sorting a few parts with their own hands between two photos. "
+                "Image 1: the table BEFORE. Image 2: the table AFTER. Orange rings mark every place that changed, "
+                "C1, C2... each labelled 'taken from' (a part was there before) or 'put down' (a part is there after)."
+                + (f" Images 3 to {2 + len(closeups)}: close-ups of each ringed place, C1 first, from the photo "
+                   "where the part can be seen." if closeups else "") + "\n"
+                + "".join(f"- {c['label']}: {c.get('kind', 'changed')}\n" for c in changed))
+        if teach.get("said"):
+            text += f"While showing, they explained out loud: \"{teach['said'].rstrip('.')}\". Their words are the strongest clue.\n"
+        text += ("Work out which part went to which area (NEW PARTS, OK, the reject tray), then the rule behind it: "
+                 "what the parts look like, and which area each kind goes to. Say the rule in one sentence, then "
+                 "apply it to the table as it is now (it has changed since). Start with robo.look().")
+        return text, [(record / "before_marked.jpg").read_bytes(), (record / "after_marked.jpg").read_bytes(), *closeups]
     if not (record / "events.json").exists():  # taught by video: the moves, the rule, the stills
         frames = [f.read_bytes() for f in sorted(record.glob("frame_*.jpg"), key=lambda f: int(f.stem.split("_")[1]))]
         times = task.get("still_times") or []
@@ -682,7 +749,7 @@ class _NoPage:
 
 async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
                   max_turns: int = MAX_TURNS, ask_human=None, page: bool = True,
-                  approve_plans: bool = False) -> dict:
+                  approve_plans: bool = False, answers=None) -> dict:
     task_file = record / "task.json"
     task = json.loads(task_file.read_text()) if task_file.exists() else None
     scene = "blocks"
@@ -699,12 +766,16 @@ async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
     page = AgentPage() if page else _NoPage()
     async with Robot.connect("show me once: agent") as robot:
         camera = OverheadCamera.from_name(camera_name, robot.station)
+        if answers is None and isinstance(page, AgentPage) and ask_human is None:
+            answers = page.answers  # pointing answers arrive where typed ones do
         robo = Robo(robot, camera, asyncio.get_running_loop(), folder, ask_human or page.ask, show=page.show,
-                    approve_plans=approve_plans, plan_pause=PLAN_PAUSE_S if isinstance(page, AgentPage) else 0.0)
+                    approve_plans=approve_plans, plan_pause=PLAN_PAUSE_S if isinstance(page, AgentPage) else 0.0,
+                    answers=answers)
         text, images = first_message(record, task)
         said = ""
-        if (record / "events.json").exists():
-            said = json.loads((record / "events.json").read_text()).get("said", "")
+        for name in ("events.json", "teach.json"):  # what the person said while showing, by hand or with photos
+            if (record / name).exists():
+                said = json.loads((record / name).read_text()).get("said", "")
         job = (task or {}).get("rule") or (task or {}).get("task") or (f'shown by hand: "{said}"' if said else "")
         page.robo, page.job, page.started, page.table = robo, job, time.monotonic(), robot.table
         errors: list[str] = []
@@ -741,6 +812,9 @@ async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
             if robo.photos_taken > photos_before:
                 text += f"\nNewest photo (photo {robo.photos_taken}) attached."
                 images = [robo.photo]
+            if robo.extra_images:
+                text += "\nAlso attached: a close-up of the part the person pointed at."
+                images, robo.extra_images = [*images, *robo.extra_images], []
         else:
             print(f"\nStopped after {max_turns} turns without robo.done().")
             page.state, page.finished = f"Stopped after {max_turns} steps", True
