@@ -16,6 +16,8 @@ Then, in another terminal tab:
   uv run python show_me_once.py eval --runs 20  (simulator) score the agent on random tables, hands-off
   uv run python show_me_once.py vision-test --camera usb:1   no arm needed: how well Gemini finds real objects on the mat
   uv run python show_me_once.py find-camera   which USB camera sees the mat? prints e.g. usb:1 (no arm or station needed)
+  uv run python show_me_once.py teach-photos  teach with photos: sort a few parts by hand between BEFORE and AFTER
+  uv run python show_me_once.py point-test --camera usb:0 --practice-mat   camera only: where am I pointing?
   uv run python show_me_once.py arm-check     real arm: is the plugged-in SO-101 registered on this computer? (no station needed)
   uv run python show_me_once.py doctor        check key, Gemini models, station, camera and markers (add --camera)
   uv run python show_me_once.py make-video    build the 1-minute demo video from film/ and video_shots.json
@@ -150,7 +152,7 @@ def find_camera(practice: bool) -> int:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=["calibrate", "pick-test", "mirror", "understand", "do", "agent", "sim-demo", "calibrate-arm", "eval", "vision-test", "grip-check", "make-video", "record-sim", "doctor", "find-camera", "arm-check"])
+    parser.add_argument("step", choices=["calibrate", "pick-test", "mirror", "understand", "do", "agent", "sim-demo", "calibrate-arm", "eval", "vision-test", "grip-check", "make-video", "record-sim", "doctor", "find-camera", "arm-check", "teach-photos", "point-test"])
     parser.add_argument("--camera", default="sim", help="'sim' (default), a RUA camera name such as 'table', or usb:N for a USB webcam read directly")
     parser.add_argument("--record", help="Show record folder name in records/ (default: the latest)")
     parser.add_argument("--fake-gemini", action="store_true",
@@ -171,6 +173,8 @@ def main() -> None:
     parser.add_argument("--practice-mat", action="store_true",
                         help="vision-test, doctor, find-camera: use the A4 practice mat (mat_A4_practice.pdf) instead of the A3 mat")
     parser.add_argument("--said", default="", help='sim-demo: what the person "said" while showing, e.g. "red marks are rejects"')
+    parser.add_argument("--manual", action="store_true", help="teach-photos: press Enter for BEFORE and AFTER instead of watching")
+    parser.add_argument("--simulate-hand", action="store_true", help="teach-photos, simulator: a simulated hand sorts two parts")
     parser.add_argument("--odd", action="store_true", help="sim-demo, sorting scene: the judge adds a part never seen before")
     args = parser.parse_args()
     if args.step == "calibrate":
@@ -197,6 +201,16 @@ def main() -> None:
     elif args.step == "grip-check":
         from showme.grip_check import grip_check
         asyncio.run(grip_check(args.camera, assume_yes=args.yes))
+    elif args.step == "teach-photos" and args.practice_mat:
+        from showme.teach_photos import practice
+        asyncio.run(practice(args.camera))
+    elif args.step == "teach-photos":
+        from showme.teach_photos import teach_photos
+        asyncio.run(teach_photos(args.camera, manual=args.manual, said=args.said,
+                                 simulate_hand=args.simulate_hand, assume_yes=args.yes))
+    elif args.step == "point-test":
+        from showme.teach_photos import point_test
+        asyncio.run(point_test(args.camera, args.practice_mat))
     elif args.step == "arm-check":
         from showme.arm_setup import main as arm_check
         sys.exit(arm_check())

@@ -77,6 +77,19 @@ teach_hand() {
   open_url http://127.0.0.1:8810/hand
   step "Teach by hand" $RUN mirror --camera "$CAM"
 }
+teach_photos() {
+  if [ "$MODE" = sim ]; then
+    echo "In the simulator a simulated hand sorts two parts for you; watch it at http://127.0.0.1:8800/live"
+    step "Teach with photos" $RUN teach-photos --camera sim --simulate-hand
+  else
+    echo "Put the parts in NEW PARTS. Keep your hands off the mat until it says it's watching, then sort"
+    echo "a few parts into OK and the tray with your own hands, and take your hands away: the AFTER"
+    echo "photo is taken once the mat is still for 2 seconds. Then you can type the rule in a few words."
+    echo "(If the hall light flickers and it never settles: Ctrl+C, then"
+    echo " uv run python show_me_once.py teach-photos --camera $CAM --manual)"
+    step "Teach with photos" $RUN teach-photos --camera "$CAM"
+  fi
+}
 teach_video() {
   have_key || { echo "Teaching by video needs a Gemini key (./setup.sh key)."; return; }
   echo "Film the job from above in one take, under a minute, saying the rule out loud helps."
@@ -87,7 +100,8 @@ teach_video() {
 }
 do_job() {
   [ -f records/latest.txt ] || { echo "Teach the job first."; return; }
-  echo "The big-screen view opens in the browser. Answer the robot's questions there."
+  echo "The big-screen view opens in the browser. Answer the robot's questions there, or by pointing"
+  echo "on the mat: at the part, hold still a second, then at where it goes."
   echo "When the job is done, open the shift report from that page, then press Ctrl+C here."
   open_url http://127.0.0.1:8811/stage
   step "Do the job" $RUN agent --camera "$CAM" $FAKE_BRAIN "$@"
@@ -106,6 +120,7 @@ while true; do
     echo "   1  Teach: a demonstration recorded for you, then the judge changes the table"
   fi
   echo " Teach the job:"
+  echo "   t  Teach with photos: sort a few parts with your own hands (recommended)"
   echo "   h  Teach by hand (the arm mirrors your hand)"
   echo "   v  Teach by phone video"
   echo " Then:"
@@ -122,6 +137,7 @@ while true; do
        fi ;;
     2) [ "$MODE" = real ] && step "Where the arm stands" $RUN calibrate-arm --camera "$CAM" && mark_done arm ;;
     3) [ "$MODE" = real ] && step "Grip check" $RUN grip-check --camera "$CAM" && mark_done grip ;;
+    t) teach_photos ;;
     h) teach_hand ;;
     v) teach_video ;;
     j) do_job ;;

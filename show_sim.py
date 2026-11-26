@@ -10,6 +10,9 @@ and serves two cameras plus the scene state on http://127.0.0.1:8800:
   /state              JSON: blocks, tray, tip, gripper, pick/drop events, jaw clearance
   POST /clearance_reset  start a fresh jaw clearance and footprint measurement
   POST /reset         put everything back where it started
+  POST /hand          {"tip": [0.16, 0.11]}: a person's pointing hand, fingertip over that
+                      point; {"tip": null} takes it away (for testing teaching with photos
+                      and pointing)
   POST /move          {"name": "purple", "x": 0.2, "y": 0.05}: move a block or the tray
                       by hand, like a judge would (in the sorting scene, this also brings
                       a waiting part onto the table)
@@ -100,6 +103,8 @@ def jaw_touch_angle(m: mujoco.MjModel, part: float, gap: float = 0.003) -> float
                 return float(angle)
     raise RuntimeError("the jaws never touch the part")
 GRASP_OFFSET = TABLE["grasp_offset"]  # middle of the jaws, from the fixed jaw face
+HAND_AWAY = [3.0, 3.0, -1.0]  # where the simulated hand waits, out of sight
+HAND_TIP_Z = 0.05  # the fingertip's height above the table while pointing
 GRIPPER = "stock"  # --gripper: or "soft-gripper-camera"
 FIXED_JAW = 0.0  # the fixed jaw face's distance from RUA's tool point, for GRIPPER (table.json grippers)
 TOP_CAMERA = (*TABLE["camera_xy"], TABLE["camera_height"])
@@ -190,6 +195,15 @@ def build_model() -> mujoco.MjModel:
         tray.add_geom(type=box, pos=[sx * mid, sy * mid, TRAY_WALL / 2],
                       size=[TRAY["wall"] / 2 if sx else outer, TRAY["wall"] / 2 if sy else outer, TRAY_WALL / 2],
                       rgba=blue, contype=0, conaffinity=0)
+    # A person's pointing hand, for testing teaching with photos and pointing (POST /hand): a
+    # finger and a forearm reaching in from the far side of the table. Kept out of sight.
+    hand = w.add_body(pos=HAND_AWAY, mocap=True)
+    hand.name = "hand"
+    skin = [0.87, 0.68, 0.55, 1]
+    hand.add_geom(type=mujoco.mjtGeom.mjGEOM_CAPSULE, fromto=[0, 0, 0, 0.07, 0, 0.015], size=[0.009, 0, 0],
+                  rgba=skin, contype=0, conaffinity=0)
+    hand.add_geom(type=mujoco.mjtGeom.mjGEOM_CAPSULE, fromto=[0.07, 0, 0.015, 0.42, 0.04, 0.12], size=[0.035, 0, 0],
+                  rgba=skin, contype=0, conaffinity=0)
     tip = spec.body("gripper_frame_link")
     site = tip.add_site(size=[0.003, 0, 0], rgba=[1, 1, 0, 0])
     site.name = "tip"
@@ -221,6 +235,7 @@ class Plant:
         self.vadr = [self.m.joint(n).dofadr[0] for n in JOINTS]
         self.block_mocap = {n: self.m.body(f"block_{n}").mocapid[0] for n in BLOCKS}
         self.tray_mocap = self.m.body("tray").mocapid[0]
+        self.hand_mocap = self.m.body("hand").mocapid[0]
         self.gripper_body = self.m.body("gripper_link").id
         self._setup_clearance()
         self.lock = threading.Lock()
@@ -321,10 +336,16 @@ class Plant:
         for i, (name, (_, _, start)) in enumerate(BLOCKS.items()):
             self.d.mocap_pos[self.block_mocap[name]] = [*(start or parked(i)), HALF]
         self.d.mocap_pos[self.tray_mocap] = [*TRAY_START, 0]
+        self.d.mocap_pos[self.hand_mocap] = HAND_AWAY
         self.held = None
         self.events.clear()
         self.min_clearance, self.touching, self.footprint, self.target_gap = 1.0, set(), np.zeros(4), 1.0
         self.closest = ""
+        mujoco.mj_forward(self.m, self.d)
+
+    def hand(self, tip: list[float] | None) -> None:
+        """Put the simulated hand's fingertip over (x, y), or take the hand away (None)."""
+        self.d.mocap_pos[self.hand_mocap] = HAND_AWAY if tip is None else [float(tip[0]), float(tip[1]), HAND_TIP_Z]
         mujoco.mj_forward(self.m, self.d)
 
     def move(self, name: str, x: float, y: float) -> None:
@@ -515,6 +536,8 @@ def serve_http(plant: Plant, port: int) -> None:
                         plant.target_gap, plant.closest = 1.0, ""
                     elif path == "/move":
                         plant.move(body["name"], float(body["x"]), float(body["y"]))
+                    elif path == "/hand":
+                        plant.hand(body.get("tip"))
                     else:
                         self._send(b"not found", "text/plain", 404)
                         return
