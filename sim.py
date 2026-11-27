@@ -1,6 +1,6 @@
 """MuJoCo plant for RUA: an SO-101 in front of a simulated legacy pump control panel.
 
-Connects to the RUA station's plant socket (so101-sim profile; so101-socket before RUA 0.1.3), advances physics
+Connects to the RUA station's plant socket (its simulator profile, found by rua_sim/profile.py), advances physics
 for each step, detects button presses from the tool tip, runs the panel's logic, and
 serves camera snapshots + panel state over HTTP on :8800 for the agent and for video.
 """

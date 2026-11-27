@@ -112,13 +112,7 @@ def _check_gemini(r: Report) -> None:
             r.fix(f"no Gemini 4 model available for {role} steps", "turn on billing for the key in AI Studio")
 
 
-SIM_PROFILES = ("so101-sim", "so101-socket")  # the simulator profile's name in RUA 0.1.3+, and before
-
-
-def is_simulator(robot: str | None) -> bool:
-    """The station's robot is a simulator: RUA's own profile, or ours built on it
-    (so101-sim-soft-gripper, the simulator with the soft gripper)."""
-    return robot in SIM_PROFILES or str(robot).startswith("so101-sim")
+from rua_sim.profile import is_simulator  # by the profile's driver, not its name
 
 
 def _check_station(r: Report) -> dict | None:

@@ -8,7 +8,7 @@
 
 <div align="center">
 
-[![Hebbian RUA SDK](https://img.shields.io/badge/Hebbian-RUA%20SDK%200.1.5-6f42c1)](https://github.com/Hebbian-Robotics/rua)
+[![Hebbian RUA SDK](https://img.shields.io/badge/Hebbian-RUA%20SDK%200.1.8-6f42c1)](https://github.com/Hebbian-Robotics/rua)
 [![Gemini 4](https://img.shields.io/badge/Google-Gemini%204-4285F4?logo=googlegemini&logoColor=white)](https://ai.google.dev)
 [![SO-101](https://img.shields.io/badge/arm-SO--101-FFD21E)](https://huggingface.co/docs/lerobot/so101)
 [![MuJoCo](https://img.shields.io/badge/sim-MuJoCo%204-1f6feb)](https://mujoco.org)
@@ -177,7 +177,7 @@ The organisers provide the SO-101 arm. We bring an overhead USB webcam on a boom
 
 `mat_A3.pdf` is the real-world twin of the simulator's mat: the simulator textures its table with the very same image. Print it in black and white on A3 at 100% (the bar must measure 10 cm), tape it flat and stand the arm's base on the dashed outline. The work zone and the four markers are then exactly where `table.json` says, so nothing needs measuring. The camera needs only 2 of the 4 markers, so the arm may hide some. Regenerate the mat with `uv run python print_mat.py` if `table.json` changes.
 
-**First, the arm must be registered on your computer.** RUA drives a real SO-101 only if this computer holds that arm's setup files: a folder named after the arm's USB serial number, holding `setup.toml` and `calibration.json`, in `~/.config/rua/so101-arm-configs/arms/`. Plug the arm in and run `uv run python show_me_once.py arm-check`: it says whether the arm is registered, and if not, which USB serials it sees. Ask Hebbian staff for the arm's folder (or to run `so101 setup` on your computer); never calibrate the organisers' arm yourself. `./go.sh real` runs this check first.
+**First, the arm must be registered on your computer.** RUA drives a real SO-101 only if this computer holds that arm's setup files: a folder named after the arm's USB serial number, holding `setup.toml` and `calibration.json`, in RUA's arms folder (`~/.config/so101-setup/arms/` from RUA 0.1.8; `arm-check` prints the folder your RUA reads). Plug the arm in and run `uv run python show_me_once.py arm-check`: it says whether the arm is registered, and if not, which USB serials it sees. Ask Hebbian staff for the arm's folder (or to run `so101 setup` on your computer); never calibrate the organisers' arm yourself. `./go.sh real` runs this check first.
 
 **Stock jaws or the soft gripper:** RUA models two grippers: the stock SO-101 jaws, and Hebbian's soft (TPU) gripper with a wrist camera. The code reads which one the station has and adjusts every grasp (the health check shows it). Both are tested in the simulator; to practise with the soft gripper, run `SIM_GRIPPER=soft ./go.sh`.
 
@@ -261,7 +261,7 @@ sim.py, press_test.py  An earlier practice task: pressing buttons on a pump pane
 - **Something stuck:** run `./start.sh show` again; it restarts the station and the simulator.
 - **After updating RUA, or on a new computer:** run `./studies/rua_check.sh`. Add `SIM_GRIPPER=soft` in front to check with the soft gripper. In about 5 minutes, in the simulator, it checks everything of ours that talks to RUA: reach, teaching by hand, pick and place, and the whole job.
 - **Teaching by hand fails with "Extra inputs are not permitted" after updating RUA:** RUA 0.1.4 changed how the hand's moves are streamed to the arm. `git pull` first: the code now works with both.
-- **"No simulator connected" or "Unknown arm" after updating RUA:** RUA 0.1.3 renamed the simulator profile (`so101-sim`, was `so101-socket`) and the arm (`arm`, was `follower`). `git pull` first: the code now reads both from the station.
+- **Something breaks after updating RUA:** RUA changes often (it has renamed its simulator profile three times, moved its folders, and in 0.1.8 changed the gripper twist to radians and made the station need a new flag). `git pull` first: the code finds these by what they are, not by name, and is tested on RUA 0.1.5 and 0.1.8. Then run `./studies/rua_check.sh`: it names any step that fails.
 - **Found a problem or have an idea?** Open an [issue](https://github.com/Espivc/rua-practice/issues/new/choose) and pick **Something went wrong** or **Idea or feedback**: the form asks for everything needed. Never paste keys or passwords.
 
 ## Acknowledgements
