@@ -2,9 +2,9 @@
   <img alt="A simulated SO-101 arm sorting parts: a red-marked reject goes into the tray on the printed A3 mat" src="./media/readme/hero.jpg" width="460px">
 </p>
 
-<h1 align="center">Show me once</h1>
+<h1 align="center">Show me once (SMO)</h1>
 
-<p align="center"><b>Teach a robot a job in 10 seconds. Show it once, by hand or in a phone video; a Gemini 4 agent works out the rule, shows its plan, does the job, and asks when it meets something new.</b></p>
+<p align="center"><b>Teach a robot a job in 10 seconds, with no code. Sort a few parts with your own hands, once; a Gemini 4 agent works out the rule, shows its plan, does the job, and asks when it meets something new. You answer by pointing.</b></p>
 
 <div align="center">
 
@@ -19,11 +19,29 @@
 
 Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapore, 29 Nov 2026).
 
-> **The goal: teach a robot a job in 10 seconds.** A small workshop or warehouse can't afford a robot programmer. A worker shows the arm a job once, by hand, for example sorting good parts from rejects. A Gemini 4 agent then does the job on its own, adapts when things move, and asks *"can you show me?"* when it meets something new. See [Where we're heading](#where-were-heading) for what is built and what is next.
+> **The goal: teach a robot a job in 10 seconds.** A small workshop or warehouse can't afford a robot programmer. A worker shows the arm a job once, with their own hands, for example sorting good parts from rejects. A Gemini 4 agent then does the job on its own, adapts when things move, and asks *"can you show me?"* when it meets something new. See [Where we're heading](#where-were-heading) for what is built and what is next.
 
-✋ **Show, don't program.** Show the job once: a webcam tracks your hand and the arm mirrors it live (pinch to grab, pinch again to drop), or film it on your phone and Gemini watches the clip.
+## The concept: SMO v1
 
-🧠 **Learn the rule, not a recording.** Gemini 4 Carbon works out *why* you moved things ("plain parts go on the OK area, red-marked parts in the reject tray"), so the robot can sort parts it has never seen in places they have never been.
+**Rule, not motion.** A classic robot replays recorded coordinates: move a part a little and it misses. SMO learns the *rule* behind a demonstration ("red marks go in the tray, plain parts on OK"), then takes a fresh photo before every pick and finds the parts wherever they are now. For a sorting job the rule lives in *what changed*: which kind of part ended up in which area. So the main way to teach is two photos: before and after you sort a few parts by hand.
+
+**Knows what it doesn't know.** A part the demonstration never covered doesn't fit the rule, so the robot stops and asks instead of guessing. You answer by pointing: at the part, then at where it goes. A close-up of that part becomes a picture example in the rule ("parts like *this one* go in the tray"), which works even when the difference is hard to put into words.
+
+**Three tools, each doing what it does best:**
+
+| | Does | Why this tool |
+| --- | --- | --- |
+| **Gemini 4** | Understands: writes the rule, recognises which part is which, decides each step | Knows the world already: no training for a new kind of part |
+| **OpenCV** | Measures: the mat's markers (pixels to millimetres), each part's exact centre, the fingertip when you point | Precise and fast, but understands nothing |
+| **Hebbian's RUA SDK** | Moves: plans every pose, checks it is reachable and safe before moving, drives the gripper | Every move of the arm goes through it |
+
+**Where it sits.** Learning a task from a single demonstration is an active research field, one-shot imitation learning. SMO's take is practical: learn the job's *rule* with a general vision-language model and no training, ask when unsure, and learn from a point of the finger, on a low-cost open-source arm (SO-101) with safety checks on every move. Unlike an object detector such as YOLO, which finds only the kinds of object it was trained on, SMO recognises new parts straight away and understands what to do with them.
+
+**v1 (this hackathon):** sorting parts on a printed mat, taught with photos, a phone video or by hand-mirroring, with ask-and-point. [Next](#where-were-heading): learning from a correction during a run, several part sizes in one job, and a pause whenever a hand enters the work zone.
+
+✋ **Show, don't program.** Show the job once: sort a few parts with your own hands while the overhead camera takes a photo before and after (the main way), film it on your phone and Gemini watches the clip, or have the arm mirror your hand live (pinch to grab, pinch again to drop).
+
+🧠 **Learn the rule, not a recording.** Gemini 4 works out *why* you moved things ("plain parts go on the OK area, red-marked parts in the reject tray"), so the robot can sort parts it has never seen in places they have never been.
 
 🤖 **An agent does the job.** Gemini 4 Hydrogen writes each step as a short Python cell against tested robot skills, sees the result and the newest photo, and carries on until the job is done.
 
@@ -35,7 +53,7 @@ Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapor
 
 📋 **Hands over a shift report, with two independent checks.** When the job ends, a one-page report: parts to the OK area and elsewhere, misses, the questions it asked and the answers, time taken, the table before and after, and every plan it showed. Our code counts where every part went; separately, Gemini looks at a fresh photo of the table and says whether the job is done. The report shows both and flags it when they disagree. It opens from the agent page and is saved as `report.html`.
 
-🙋 **Asks when unsure.** A part it has never seen? It asks *"can you show me?"*, by voice or on screen, and follows the answer.
+🙋 **Asks when unsure, and you point.** A part it has never seen? It asks *"can you show me?"*, by voice or on screen. Type the answer, or point on the mat: at the part, then at where it goes. A close-up of the part becomes a picture example in the rule.
 
 ✅ **Checks its own work.** A grip check notices when the jaws closed on nothing, and a photo after every placement shows where the part really landed.
 
@@ -220,7 +238,7 @@ sim.py, press_test.py  An earlier practice task: pressing buttons on a pump pane
 
 ## Where we're heading
 
-**Built and tested in the simulator:** hand-mirroring with pinch to grab, teaching by phone video, the agent loop (Gemini 4 writes each step against our tested skills), the plan drawn before every move, asking the person when unsure, the grip check, arm self-calibration, and a hands-off test bench (`eval`) that scores the agent on random tables.
+**Built and tested in the simulator:** teaching with photos (before and after you sort by hand), answering by pointing, hand-mirroring with pinch to grab, teaching by phone video, the agent loop (Gemini 4 writes each step against our tested skills), the plan drawn before every move, asking the person when unsure, the grip check, arm self-calibration, and a hands-off test bench (`eval`) that scores the agent on random tables.
 
 **The demo job: sorting parts.** Show one good part onto the printed OK area and one marked part into the reject tray. The agent states the rule it learned and sorts the rest into free spots. When a judge adds a part it has never seen, it asks to be shown.
 
@@ -230,10 +248,10 @@ sim.py, press_test.py  An earlier practice task: pressing buttons on a pump pane
 | `show_plan(moves)` | Draws every planned pick and place on the photo before anything moves |
 | `pick_at(x, y)` | Picks up what is there; reports "missed" if the gripper closed on nothing |
 | `place_at(x, y)` | Puts down what is held, then takes a photo to check where it landed |
-| `ask_human(question)` | Asks the person, by voice or on the agent page |
+| `ask_human(question)` | Asks the person, by voice or on the agent page; they can also answer by pointing on the mat |
 | `done` | Ends the job when the photo shows it is finished |
 
-**Next:** testing on the real arm, per-object sizes so bottles and soft toys each get the right grip, and practising the job in the simulator twin before the real arm moves.
+**Next (v2):** results from the real arm; learning from a correction during a run ("no, that one goes here") without a new demonstration; several part sizes in one job, so each object gets the right grip; the robot pausing whenever a hand enters the work zone; and practising the job in the simulator twin before the real arm moves.
 
 ## Troubleshooting
 
