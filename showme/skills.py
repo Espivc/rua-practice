@@ -11,6 +11,7 @@ in metres from table.json's frame; heights come from table.json too.
 """
 
 import asyncio
+import math
 import time
 from contextlib import asynccontextmanager
 
@@ -26,6 +27,25 @@ YAWS = [90, -90, 0, 180, 45, -45, 135, -135]  # jaw twists to try, in degrees
 LEASE_WAIT_S = 30  # how long to wait for another program to let go of the arm
 TRAVEL_SPEED, SLOW_SPEED = 1.5, 0.8  # rad/s
 OPEN, CLOSED = 1.0, 0.0
+
+
+# RUA gives the jaws' twist in degrees up to 0.1.7 (jaw_yaw_degrees) and in radians from 0.1.8
+# (jaw_yaw_radians). Our code works in degrees and goes through these two, so it runs on both.
+YAW_IN_RADIANS = "jaw_yaw_radians" in GraspOrientation.model_fields
+
+
+def pointing_down(yaw_degrees: float) -> GraspOrientation:
+    """Jaws pointing straight down, twisted by yaw_degrees."""
+    if YAW_IN_RADIANS:
+        return GraspOrientation(approach="down", jaw_yaw_radians=math.radians(yaw_degrees))
+    return GraspOrientation(approach="down", jaw_yaw_degrees=yaw_degrees)
+
+
+def yaw_degrees(orientation: GraspOrientation) -> float:
+    """The twist of an orientation, in degrees."""
+    if YAW_IN_RADIANS:
+        return round(math.degrees(orientation.jaw_yaw_radians), 3)
+    return orientation.jaw_yaw_degrees
 
 
 class SkillError(RuntimeError):
@@ -105,7 +125,7 @@ class Robot:
             return self._yaw_cache[key]
         heights = (self.table["hover_height"], self.table["grasp_height"])
         for candidate in ([yaw] if yaw is not None else YAWS):
-            o = GraspOrientation(approach="down", jaw_yaw_degrees=candidate)
+            o = pointing_down(candidate)
             reachable = True
             for z in heights:
                 p = await self.arm.preview_pose([x, y, z], o)

@@ -23,7 +23,7 @@ from pathlib import Path
 from hebbian_rua.client.contract.station_api import ArmMode, StationStreamJointsCommand
 
 from showme.camera import OverheadCamera
-from showme.skills import Robot, SkillError
+from showme.skills import Robot, SkillError, yaw_degrees
 from showme.table import TableMap, clamp_to_zone
 
 RECORDS = Path(__file__).resolve().parent.parent / "records"
@@ -101,7 +101,7 @@ class Mirror:
             if self.yaw is None:
                 raise
             tx, ty, o = await self.robot.grasp_pose(x, y)
-        self.yaw = o.jaw_yaw_degrees
+        self.yaw = yaw_degrees(o)
         p = await self.robot.arm.preview_pose([tx, ty, self.hover], o)
         return list(p.outcome.pose.joints)
 

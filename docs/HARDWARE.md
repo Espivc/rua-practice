@@ -91,7 +91,7 @@ uv run python show_me_once.py vision-test --camera usb:1
 | Stand's pole | Clamped on the table's side edge, at least 10 cm outside the mat |
 | Mat | Taped flat on all four edges, the arm's base on its printed outline |
 | Work zone | The grey half-ring on the mat, 14–24 cm from the base; part centres and the tray stay inside |
-| Arm registration | The arm's RUA setup folder on the laptop (`~/.config/rua/so101-arm-configs/arms/<USB serial>/`); check with `show_me_once.py arm-check` |
+| Arm registration | The arm's RUA setup folder on the laptop (`~/.config/so101-setup/arms/<USB serial>/` from RUA 0.1.8); check with `show_me_once.py arm-check` |
 | Gripper | Stock jaws or Hebbian's soft gripper with wrist camera: the code reads which from the station and shifts grasps by 5 mm for the soft one. Both pass the simulator checks |
 | Light | Even, from above or both sides; no bright spots on the markers |
 

@@ -1,4 +1,0 @@
-# The simulator with Hebbian's soft (TPU) gripper and wrist camera instead of the stock jaws,
-# so the station plans with that gripper's tool point. Used by: SIM_GRIPPER=soft ./start.sh sorting
-extends = ["so101-sim", "so101-soft-gripper-camera-assembly"]
-name = "so101-sim-soft-gripper"

@@ -28,20 +28,25 @@ rm -rf /tmp/rua-station && mkdir -p /tmp/rua-station logs
 
 # setsid keeps the processes alive after this script exits on Linux; macOS has no setsid.
 background() { if command -v setsid >/dev/null; then setsid nohup "$@"; else nohup "$@"; fi; }
+# RUA 0.1.8 on needs a LiveKit account for remote cameras, or this flag to use only the cameras
+# plugged into this computer, which is all we use. Older RUA doesn't know the flag.
+LOCAL=""
+if [ -z "${LIVEKIT_URL:-}" ] && uv run rua serve --help 2>/dev/null | grep -q -- "--local-only-no-remote-cameras"; then
+  LOCAL="--local-only-no-remote-cameras"
+fi
 if [ "$MODE" = real ]; then
   CAMERA=""; [ -n "$EXTRA" ] && CAMERA="--camera table=$EXTRA"
-  background uv run rua serve --profile auto $CAMERA --work-directory /tmp/rua-station > logs/station.log 2>&1 &
+  background uv run rua serve --profile auto $LOCAL $CAMERA --work-directory /tmp/rua-station > logs/station.log 2>&1 &
 else
-  # RUA 0.1.3 calls its simulator profile so101-sim; earlier versions called it so101-socket.
-  # Its install folder is share/hebbian-robot-use up to 0.1.5 and share/hebbian-rua after.
-  DATA="$(uv run python -c 'import sysconfig; print(sysconfig.get_path("data"))' 2>/dev/null)/share"
-  SIM_PROFILE=so101-socket
-  for D in "$DATA/hebbian-rua" "$DATA/hebbian-robot-use"; do [ -f "$D/profiles/so101-sim.toml" ] && SIM_PROFILE=so101-sim; done
+  # RUA keeps renaming its simulator profile, so find it by what it is (rua_sim/profile.py).
   if [ "${SIM_GRIPPER:-stock}" = soft ]; then
-    SIM_PROFILE="$PWD/rua_sim/profiles/so101-sim-soft-gripper.toml"; EXTRA="$EXTRA --gripper soft-gripper-camera"
+    SIM_PROFILE="$(uv run python -m rua_sim.profile soft 2>/dev/null | tail -1)"; EXTRA="$EXTRA --gripper soft-gripper-camera"
+  else
+    SIM_PROFILE="$(uv run python -m rua_sim.profile 2>/dev/null | tail -1)"
   fi
+  [ -n "$SIM_PROFILE" ] || { echo "Can't find RUA's simulator profile. Run ./setup.sh, then ./studies/rua_check.sh."; exit 1; }
   echo "Simulator profile: $SIM_PROFILE"
-  background uv run rua serve --profile $SIM_PROFILE --work-directory /tmp/rua-station > logs/station.log 2>&1 &
+  background uv run rua serve --profile "$SIM_PROFILE" $LOCAL --work-directory /tmp/rua-station > logs/station.log 2>&1 &
   sleep 3
   background uv run python $SIM $EXTRA > logs/sim.log 2>&1 &
 fi

@@ -1,7 +1,9 @@
 import asyncio
 
 from hebbian_rua import StationClient
-from hebbian_rua.client.contract.station_api import ArmMode, GraspOrientation, NamedApproach
+from hebbian_rua.client.contract.station_api import ArmMode
+
+from showme.skills import pointing_down
 
 # Pretend panel: button name -> (x forward, y left) in metres. Button tops are 3.8 cm high.
 BUTTONS = {"SELECT": (0.25, 0.075), "DOWN": (0.25, 0.025), "UP": (0.25, -0.025),
@@ -13,7 +15,7 @@ YAWS = [0, 90, -90, 180, 45, -45, 135, -135]  # gripper twist angles to try, in 
 async def find_orientation(arm, x, y):
     """Ask the solver (without moving) which downward twist reaches BOTH heights exactly."""
     for yaw in YAWS:
-        o = GraspOrientation(approach=NamedApproach.down, jaw_yaw_degrees=yaw)
+        o = pointing_down(yaw)
         exact = True
         for z in (TOP + HOVER, TOP - PRESS):
             preview = await arm.preview_pose([x, y, z], o)

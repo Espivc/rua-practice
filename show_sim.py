@@ -1,6 +1,6 @@
 """MuJoCo plant for "Show me once": an SO-101 over a mat with part cubes and a low tray.
 
-Connects to the RUA station's plant socket (so101-sim profile; so101-socket before RUA 0.1.3) like sim.py does,
+Connects to the RUA station's plant socket (its simulator profile, found by rua_sim/profile.py) like sim.py does,
 and serves two cameras plus the scene state on http://127.0.0.1:8800:
 
   /live               both cameras and the scene state, refreshing
