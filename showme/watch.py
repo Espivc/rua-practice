@@ -95,11 +95,15 @@ async def still_threshold(grab: Callable, frames: int = 4) -> float:
 
 
 async def capture_demo(grab: Callable, say: Callable[[str], None] = print,
-                       stop: Callable[[], bool] = lambda: False) -> tuple[bytes, bytes]:
-    """(BEFORE jpeg, AFTER jpeg) of a person sorting parts by hand. grab() returns a jpeg."""
+                       stop: Callable[[], bool] = lambda: False,
+                       watching: asyncio.Event | None = None) -> tuple[bytes, bytes]:
+    """(BEFORE jpeg, AFTER jpeg) of a person sorting parts by hand. grab() returns a jpeg.
+    watching is set once BEFORE is taken and the camera is watching for movement."""
     still = await still_threshold(grab)
-    say("Watching the mat. Sort the parts with your hands when you're ready.")
     before = await grab()
+    say("Watching the mat. Sort the parts with your hands when you're ready.")
+    if watching is not None:
+        watching.set()
     still_since, previous = time.monotonic(), to_rgb(before)
     moved = False
     while not stop():

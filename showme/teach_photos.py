@@ -59,15 +59,17 @@ def _side_by_side(before: bytes, after: bytes) -> bytes:
     return buf.getvalue()
 
 
-async def _simulated_hand(table: dict) -> None:
-    """Simulator only: a person's hand sorts a good part into OK and a reject into the tray."""
-    def call(path, body):
-        request = urllib.request.Request(f"http://127.0.0.1:8800{path}", method="POST", data=json.dumps(body).encode())
-        return json.load(urllib.request.urlopen(request, timeout=10))
+def _sim(path: str, body: dict) -> dict:
+    request = urllib.request.Request(f"http://127.0.0.1:8800{path}", method="POST", data=json.dumps(body).encode())
+    return json.load(urllib.request.urlopen(request, timeout=10))
 
-    call("/hand", {"tip": None})
-    state = call("/reset", {})  # the scene's starting table: two parts in NEW PARTS
-    await asyncio.sleep(3)  # BEFORE: the still mat
+
+async def _simulated_hand(table: dict, state: dict, watching: asyncio.Event) -> None:
+    """Simulator only: a person's hand sorts a good part into OK and a reject into the tray,
+    once the camera is watching (it starts slower on a slower computer)."""
+    call = _sim
+    await watching.wait()
+    await asyncio.sleep(1.5)  # a moment of still mat after BEFORE
     tray = tray_slots(state["tray"], table)[0]
     for name, (x, y) in (("good1", ok_slots(table)[0]), ("reject1", tray)):
         start = state["blocks"][name]["xy"]
@@ -142,8 +144,13 @@ async def teach_photos(camera_name: str = "sim", manual: bool = False, said: str
                 await asyncio.to_thread(input, "Sort the parts with your hands, take your hands away, then press Enter for AFTER...")
                 after = await camera.jpeg()
             else:
-                hand = asyncio.create_task(_simulated_hand(table)) if simulate_hand else None
-                before, after = await capture_demo(camera.jpeg)
+                watching = asyncio.Event()
+                hand = None
+                if simulate_hand:  # the starting table first, then the hand once the camera watches
+                    _sim("/hand", {"tip": None})
+                    start = _sim("/reset", {})  # the scene's starting table: two parts in NEW PARTS
+                    hand = asyncio.create_task(_simulated_hand(table, start, watching))
+                before, after = await capture_demo(camera.jpeg, watching=watching)
                 if hand:
                     await hand
             spots = changed_spots(to_rgb(before), to_rgb(after), table_map, table)
