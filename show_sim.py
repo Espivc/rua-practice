@@ -574,6 +574,7 @@ def main() -> None:
     plant = Plant()
     threading.Thread(target=serve_http, args=(plant, args.port), daemon=True).start()
     print(f"live view: http://127.0.0.1:{args.port}/live", flush=True)
+    print("simulator built: waiting for the station", flush=True)  # start.sh starts the station on this
     with PlantConnection.connect_sole_arm(args.work_directory) as conn:
         conn.send_hello(JOINTS, plant.state())
         print("plant connected", flush=True)

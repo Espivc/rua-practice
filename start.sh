@@ -46,12 +46,21 @@ else
   fi
   [ -n "$SIM_PROFILE" ] || { echo "Can't find RUA's simulator profile. Run ./setup.sh, then ./studies/rua_check.sh."; exit 1; }
   echo "Simulator profile: $SIM_PROFILE"
-  background uv run rua serve --profile "$SIM_PROFILE" $LOCAL --work-directory /tmp/rua-station > logs/station.log 2>&1 &
-  sleep 3
+  # The simulator first: building it can take longer than RUA 0.1.8's station waits for it (30 s)
+  # on a slower laptop. It then waits for the station's socket, and the station starts after it.
   background uv run python $SIM $EXTRA > logs/sim.log 2>&1 &
+  for i in $(seq 1 180); do
+    grep -q "waiting for the station" logs/sim.log 2>/dev/null && break
+    grep -q "Traceback" logs/sim.log 2>/dev/null && { echo "The simulator failed to start:"; tail -15 logs/sim.log; exit 1; }
+    [ $((i % 15)) -eq 0 ] && echo "Building the simulator... (${i} s)"
+    sleep 1
+  done
+  WAIT=""
+  uv run rua serve --help 2>/dev/null | grep -q -- "--simulator-connect-seconds" && WAIT="--simulator-connect-seconds 120"
+  background uv run rua serve --profile "$SIM_PROFILE" $LOCAL $WAIT --work-directory /tmp/rua-station > logs/station.log 2>&1 &
 fi
 
-for i in $(seq 1 40); do
+for i in $(seq 1 120); do
   sleep 1
   if curl -s 127.0.0.1:8792/state | grep -q '"mode":"disabled"'; then
     if [ "$MODE" = real ]; then
@@ -62,7 +71,7 @@ for i in $(seq 1 40); do
     exit 0
   fi
 done
-echo "NOT READY after 40 s. Last lines of the logs:"
+echo "NOT READY after 120 s. Last lines of the logs:"
 tail -5 logs/station.log
 [ "$MODE" = real ] || tail -15 logs/sim.log
 [ "$MODE" = real ] && echo "Real arm: is it plugged in and powered? Is another program using it (Antigravity, LeRobot, a second station)? Only one can hold the arm's USB port: close the other. Ask Hebbian staff whether the arm is registered (rua serve --profile auto)."

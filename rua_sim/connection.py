@@ -45,7 +45,7 @@ class PlantConnection:
                 )
 
     @classmethod
-    def connect_sole_arm(cls, socket_directory: Path, *, timeout_seconds: float = 60.0) -> "PlantConnection":
+    def connect_sole_arm(cls, socket_directory: Path, *, timeout_seconds: float = 300.0) -> "PlantConnection":
         """Connect to the station's only arm, whatever its name ("arm" in RUA 0.1.3, "follower"
         before): wait for exactly one <name>.plant.sock to appear in the work directory."""
         deadline = time.monotonic() + timeout_seconds
