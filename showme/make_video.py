@@ -176,7 +176,7 @@ def make_video(out: Path = OUT, shots_file: Path = SHOTS) -> Path:
 
 def record_sim(out: Path, seconds: float = 20, view: str = "front", fps: int = 10) -> Path:
     """Record simulator footage (front, top or close camera) to an MP4, for a draft or backup video."""
-    url = f"http://127.0.0.1:8800/frame/{view}.jpg"
+    url = f"http://127.0.0.1:8800/frame/{view}.jpg?big"
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         frames, end, n = Path(tmp), time.monotonic() + seconds, 0
