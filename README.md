@@ -25,7 +25,7 @@ Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapor
 
 **Rule, not motion.** A classic robot replays recorded coordinates: move a part a little and it misses. SMO learns the *rule* behind a demonstration ("red marks go in the tray, plain parts on OK"), then takes a fresh photo before every pick and finds the parts wherever they are now. For a sorting job the rule lives in *what changed*: which kind of part ended up in which area. So the main way to teach is two photos: before and after you sort a few parts by hand.
 
-**Knows what it doesn't know.** A part the demonstration never covered doesn't fit the rule, so the robot stops and asks instead of guessing. You answer by pointing: at the part, then at where it goes. A close-up of that part becomes a picture example in the rule ("parts like *this one* go in the tray"), which works even when the difference is hard to put into words.
+**Knows what it doesn't know.** A part the demonstration never covered doesn't fit the rule, so the robot stops and asks instead of guessing. You answer by pointing: at the part, then at where it goes. A close-up of that part becomes a picture example in the rule ("parts like *this one* go in the tray"), which works even when the difference is hard to put into words. Every answer is kept with the skill: the next run already knows.
 
 **Three tools, each doing what it does best:**
 
@@ -37,7 +37,7 @@ Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapor
 
 **Where it sits.** Learning a task from a single demonstration is an active research field, one-shot imitation learning. SMO's take is practical: learn the job's *rule* with a general vision-language model and no training, ask when unsure, and learn from a point of the finger, on a low-cost open-source arm (SO-101) with safety checks on every move. Unlike an object detector such as YOLO, which finds only the kinds of object it was trained on, SMO recognises new parts straight away and understands what to do with them.
 
-**v1 (this hackathon):** sorting parts on a printed mat, taught with photos, a phone video or by hand-mirroring, with ask-and-point. [Next](#where-were-heading): learning from a correction during a run, several part sizes in one job, and a pause whenever a hand enters the work zone.
+**v1 (this hackathon):** sorting parts on a printed mat, taught with photos, a phone video or by hand-mirroring, with ask-and-point; each job saved as a named skill that remembers your answers. [Next](#where-were-heading): learning from a correction during a run, several part sizes in one job, and a pause whenever a hand enters the work zone.
 
 ✋ **Show, don't program.** Show the job once: sort a few parts with your own hands while the overhead camera takes a photo before and after (the main way), film it on your phone and Gemini watches the clip, or have the arm mirror your hand live (pinch to grab, pinch again to drop).
 
@@ -107,6 +107,17 @@ cd rua-practice
 ```
 
 `./go.sh` is the whole session in one terminal: it starts the RUA station, opens the pages in your browser, and offers a menu (teach with photos, teach by hand, teach by phone video, do the job, health check). No key yet? Press Enter at the key question: the simulator runs with a stand-in for Gemini. Get a free key at https://aistudio.google.com and add it later with `./setup.sh key`.
+
+**Named skills: show once, run any time.** Every job you show can be saved as a skill, and run again by name:
+
+```bash
+./show.sh sort-rejects        # teach: sort a few parts by hand between BEFORE and AFTER, saved as "sort-rejects"
+./run.sh sort-rejects         # do it, as often as you like (in the simulator, new parts are put out each run)
+./run.sh                      # list the saved skills
+./show.sh sort-rejects real   # the same on the real arm (./run.sh sort-rejects real to run it)
+```
+
+While it does a skill, every question it asks and your answer, typed or pointed, is kept with that skill (with a close-up of the part you pointed at). The next time it runs the skill it already knows, and doesn't ask again. The `./go.sh` menu offers the same: name the teaching after **t**, and pick a skill at **j**. `./show.sh` and `./run.sh` reuse a station that's already running.
 
 **On the real arm:** plug in the arm and the overhead webcam, lay the mat under the camera, and run `./go.sh real`. It finds the overhead camera by itself (the one that sees the mat's markers), starts the station, runs the health check, and the menu adds the three one-time checks in order: camera and mat, where the arm stands, grip check.
 
@@ -251,7 +262,7 @@ sim.py, press_test.py  An earlier practice task: pressing buttons on a pump pane
 | `ask_human(question)` | Asks the person, by voice or on the agent page; they can also answer by pointing on the mat |
 | `done` | Ends the job when the photo shows it is finished |
 
-**Next (v2):** results from the real arm; learning from a correction during a run ("no, that one goes here") without a new demonstration; several part sizes in one job, so each object gets the right grip; the robot pausing whenever a hand enters the work zone; and practising the job in the simulator twin before the real arm moves.
+**Next (v2):** results from the real arm; learning from a correction after a move ("no, that one goes here"), not only from answers to its questions; several part sizes in one job, so each object gets the right grip; the robot pausing whenever a hand enters the work zone; and practising the job in the simulator twin before the real arm moves.
 
 ## Troubleshooting
 

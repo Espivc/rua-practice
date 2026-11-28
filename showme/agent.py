@@ -47,6 +47,8 @@ from showme import models
 from showme.camera import OverheadCamera
 from showme.final_check import agreement, final_check
 from showme.gemini import _blob, _mark, closeup
+from showme.library import answers as kept_answers
+from showme.library import remember
 from showme.refine import refine
 from showme.report import build_report
 from showme.skills import Robot, SkillError
@@ -148,6 +150,8 @@ class Robo:
         self._ask_human = ask_human
         self._answers = answers  # a queue the person's answer arrives on: pointing puts its answer there too
         self.extra_images: list[bytes] = []  # pictures for the model with the next output (a pointed-at part)
+        self.known: list[dict] = kept_answers(folder.parent)  # what the person answered on earlier runs of this skill
+        self._pointed_crop: bytes | None = None
         self._show = show or (lambda jpeg: None)  # puts a picture on the agent page
         self._approve_plans, self._plan_pause = approve_plans, plan_pause
         self._plan: list[dict] = []  # the latest plan's moves: pick, place, label, done
@@ -317,6 +321,8 @@ class Robo:
     def ask_human(self, question):
         self.stats["questions"] += 1
         self.log.append(f"ask_human: {question}")
+        asked = str(question)
+        self._pointed_crop = None
         pointing = None
         stop = threading.Event()
         if self._answers is not None:  # the person may also answer by pointing on the mat
@@ -334,7 +340,22 @@ class Robo:
             if pointing:
                 pointing.cancel()
         self.log.append(f"  answer: {answer}")
+        if answer.strip():  # kept with the skill: next time the robot knows (showme/library.py)
+            pointed, kept = None, answer
+            area = re.search(r"then at the (.+?):", answer) if answer.startswith("(answered by pointing)") else None
+            if area and self._pointed_crop:  # keep the meaning, not this run's coordinates
+                pointed = self._pointed_crop
+                kept = (f"(answered by pointing) Parts like the one in the close-up go in the {area.group(1)}.")
+            remember(self._folder.parent, asked, kept, pointed)
+            self.known.append({"question": asked, "answer": kept})
         return answer
+
+    def known_answer(self, words: str) -> str | None:
+        """An earlier answer whose question mentions these words (e.g. 'blue mark'), or None."""
+        for kept in reversed(self.known):
+            if words.lower() in kept["question"].lower():
+                return kept["answer"]
+        return None
 
     async def _answer_by_pointing(self, stop) -> str:
         """Watch the mat for a pointing finger: first at a part, then at the area it goes in.
@@ -361,6 +382,7 @@ class Robo:
         n = len(list(self._folder.glob("pointed_*.jpg"))) + 1
         (self._folder / f"pointed_{n}.jpg").write_bytes(crop)
         self.extra_images.append(crop)
+        self._pointed_crop = crop
         self.log.append(f"  pointed: part at ({px:.3f}, {py:.3f}) -> {area}")
         print(f"[pointing] -> {area}", flush=True)
         return (f"(answered by pointing) The person pointed at the part at ({px:.3f}, {py:.3f}), then at the {area}: "
@@ -650,9 +672,13 @@ class FakeBrain:
                 "    if mark is None:\n        where = free_ok.pop(0)\n"
                 "    elif mark == 'red':\n        where = free_tray.pop(0)\n"
                 "    else:\n"
-                "        answer = robo.ask_human(f'This part has a {mark} mark I have not seen before: '\n"
-                "                                'should it go in the OK area or in the reject tray?')\n"
-                "        print('person said:', answer)\n"
+                "        answer = robo.known_answer(f'{mark} mark')\n"
+                "        if answer:\n"
+                "            print(f'remembered from an earlier run ({mark} mark):', answer[:60])\n"
+                "        else:\n"
+                "            answer = robo.ask_human(f'This part has a {mark} mark I have not seen before: '\n"
+                "                                    'should it go in the OK area or in the reject tray?')\n"
+                "            print('person said:', answer)\n"
                 "        where = free_tray.pop(0) if ('tray' in answer.lower() or 'reject' in answer.lower()) else free_ok.pop(0)\n"
                 "    moves.append((xy, where, name))\n"
                 "print(robo.show_plan(moves))\n"
@@ -665,6 +691,22 @@ class FakeBrain:
 
 # -- the job ---------------------------------------------------------------------------
 def first_message(record: Path, task: dict | None) -> tuple[str, list[bytes]]:
+    """The demonstration, then what the person answered on earlier runs of this skill."""
+    text, images = _demonstration(record, task)
+    kept = kept_answers(record)
+    if kept:
+        text += ("\n\nOn earlier runs of this job you asked the person, and they answered. Use these answers: "
+                 "don't ask again about a kind of part they already showed you.\n")
+        for entry in kept:
+            text += f"- You asked: \"{entry['question']}\" They answered: \"{entry['answer']}\""
+            if entry.get("image") and (record / entry["image"]).exists():
+                images = [*images, (record / entry["image"]).read_bytes()]
+                text += f" (image {len(images)}: the part they pointed at)"
+            text += "\n"
+    return text, images
+
+
+def _demonstration(record: Path, task: dict | None) -> tuple[str, list[bytes]]:
     """The demonstration as the model sees it: every grab-and-drop the person made (misses
     are never recorded), marked G1/D1, G2/D2... on the before photo, plus the after photo."""
     if (record / "teach.json").exists():  # taught with photos: BEFORE, AFTER, the changes ringed

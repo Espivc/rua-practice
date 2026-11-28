@@ -7,7 +7,10 @@
    the judge then puts a reject and a part with a mark never seen before in NEW PARTS.
 2. The job runs (stand-in brain). When the robot asks about the unknown part, nobody types:
    the simulated hand points at that part, then at the reject tray.
-Passes if the answer came by pointing and every part ends where the rule and the answer say.
+3. The record is saved as the skill point-check and run again on new parts, with nobody to
+   answer: the robot must remember the pointed answer and not ask.
+Passes if the answer came by pointing, every part ends where the rule and the answer say, and
+the second run didn't ask.
 """
 
 import asyncio
@@ -21,8 +24,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from showme.agent import run_job
+from showme.library import record_of, save
 from showme.table import load_table
-from showme.teach_photos import teach_photos
+from showme.teach_photos import deal_new_parts, teach_photos
 
 SIM = "http://127.0.0.1:8800"
 
@@ -70,7 +74,21 @@ async def main() -> int:
     ok = (bool(heard) and heard[-1].startswith("(answered by pointing)") and "reject tray" in heard[-1]
           and placed.get("odd") == "tray" and placed.get("reject2") == "tray" and summary["finished"])
     print("Teaching with photos and pointing work." if ok else "FAILED: see above.")
-    return 0 if ok else 1
+
+    # 3. Run it again as a skill: new parts, nobody answers. It must remember the pointed answer.
+    save("point-check", record.name)
+    deal_new_parts()
+
+    def nobody(question: str) -> str:
+        print(f"[robot asks again] {question}", flush=True)
+        return ""
+
+    again = await run_job(record_of("point-check"), "sim", fake=True, ask_human=nobody, page=False)
+    blocks = call("/state")["blocks"]
+    remembered = again.get("questions", 0) == 0 and blocks["odd"]["in_tray"] and again["finished"]
+    print("Run again as a skill: it remembered the answer and didn't ask." if remembered
+          else "FAILED: the second run asked again or misplaced the part.")
+    return 0 if ok and remembered else 1
 
 
 if __name__ == "__main__":
