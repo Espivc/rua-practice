@@ -209,8 +209,9 @@ def main() -> None:
         asyncio.run(practice(args.camera))
     elif args.step == "teach-photos":
         from showme.teach_photos import teach_photos
-        asyncio.run(teach_photos(args.camera, manual=args.manual, said=args.said,
-                                 simulate_hand=args.simulate_hand, assume_yes=args.yes))
+        if asyncio.run(teach_photos(args.camera, manual=args.manual, said=args.said,
+                                    simulate_hand=args.simulate_hand, assume_yes=args.yes)) is None:
+            sys.exit(1)  # nothing was taught: don't let ./show.sh save an older teaching under this name
     elif args.step == "point-test":
         from showme.teach_photos import point_test
         asyncio.run(point_test(args.camera, args.practice_mat))
@@ -259,3 +260,4 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         print("stopped")
+        sys.exit(130)  # a stopped step is not a finished one: go.sh and ./show.sh must not carry on
