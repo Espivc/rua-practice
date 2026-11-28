@@ -37,6 +37,10 @@ mark_done() { mkdir -p records; date +%F > "records/.done_$1"; }
 uv sync --locked -q 2>/dev/null || echo "Note: couldn't check the packages (offline?); carrying on with what's installed."
 
 # ---- start ---------------------------------------------------------------------------
+# ACTION (set by ./show.sh and ./run.sh) does one thing and exits instead of the menu, and
+# reuses a station that is already running, so the simulator keeps its table between them.
+station_up() { curl -sf -m 2 http://127.0.0.1:8792/state >/dev/null 2>&1; }
+sim_up() { curl -sf -m 2 http://127.0.0.1:8800/state >/dev/null 2>&1; }
 FAKE_GEMINI=""; FAKE_BRAIN=""
 if [ "$MODE" = sim ]; then
   CAM=sim
@@ -44,14 +48,21 @@ if [ "$MODE" = sim ]; then
     FAKE_GEMINI="--fake-gemini"; FAKE_BRAIN="--fake-brain"
     echo "No Gemini key saved: the simulator runs with a stand-in for Gemini (./setup.sh key adds one)."
   fi
-  ./start.sh sorting || exit 1
-  open_url http://127.0.0.1:8800/live 1
+  if [ -n "${ACTION:-}" ] && station_up && sim_up; then
+    echo "The simulator is already running: using it."
+  else
+    ./start.sh sorting || exit 1
+    open_url http://127.0.0.1:8800/live 1
+  fi
 elif [ "$MODE" = real ]; then
   have_key || { echo "The real arm needs a Gemini key. Run ./setup.sh key first."; exit 1; }
-  echo "Checking the arm is registered on this computer..."
-  $RUN arm-check || { echo "Fix that and run ./go.sh real again."; exit 1; }
+  REUSE=""; [ -n "${ACTION:-}" ] && station_up && REUSE=1
+  if [ -z "$REUSE" ]; then
+    echo "Checking the arm is registered on this computer..."
+    $RUN arm-check || { echo "Fix that and run ./go.sh real again."; exit 1; }
+  fi
   if [ "$2" = table ]; then
-    CAM=table; ./start.sh real "${3:-1}" || exit 1
+    CAM=table; [ -n "$REUSE" ] || ./start.sh real "${3:-1}" || exit 1
   else
     CAM="$2"
     if [ -z "$CAM" ]; then
@@ -61,14 +72,20 @@ elif [ "$MODE" = real ]; then
       [ -n "$CAM" ] || { echo "Fix that and run ./go.sh real again, or name the camera: ./go.sh real usb:1"; exit 1; }
     fi
     echo "Overhead camera: $CAM"
-    ./start.sh real || exit 1
+    [ -n "$REUSE" ] || ./start.sh real || exit 1
   fi
-  $RUN doctor --camera "$CAM"
+  [ -n "$REUSE" ] || $RUN doctor --camera "$CAM"
 else
   echo "usage: ./go.sh [sim | real [usb:N | table N]]"; exit 1
 fi
+# the real overhead camera, for ./show.sh and ./run.sh when the station was already running
+[ -n "${ACTION:-}" ] && [ "$MODE" = real ] && [ -n "$REUSE" ] && [ -z "$CAM" ] && {
+  CAM="$($RUN find-camera 2>/dev/null | grep '^usb:[0-9]*$' | tail -1)"
+  [ -n "$CAM" ] || { echo "Can't find the overhead camera: name it, e.g. ./run.sh $SKILL real usb:1"; exit 1; }
+}
 
 trap : INT   # Ctrl+C stops the running step, not this menu
+SKILL_ARG=()
 
 teach_hand() {
   echo "A browser page opens. Allow the camera, press Start show, show the job with one hand"
@@ -98,15 +115,37 @@ teach_video() {
   [ -f "$VIDEO" ] || { echo "No file at: $VIDEO"; return; }
   step "Teach by video" $RUN understand --video "$VIDEO"
 }
+name_skill() {  # after a teaching: keep it as a named skill
+  [ $? -eq 0 ] || return
+  read -r -p "Save this as a skill? Type a name (e.g. sort-rejects), or Enter to skip: " NAME
+  [ -n "$NAME" ] && $RUN skill-save --skill "$NAME"
+}
+choose_skill() {  # before a job: which skill (Enter = the latest teaching)
+  SKILL_ARG=()
+  [ -n "$($RUN skills 2>/dev/null | grep '^  ')" ] || return 0
+  $RUN skills | grep '^  '
+  read -r -p "Which skill? Type its name, or Enter for the latest teaching: " NAME
+  [ -n "$NAME" ] && SKILL_ARG=(--skill "$NAME")
+  return 0
+}
 do_job() {
   [ -f records/latest.txt ] || { echo "Teach the job first."; return; }
   echo "The big-screen view opens in the browser. Answer the robot's questions there, or by pointing"
   echo "on the mat: at the part, hold still a second, then at where it goes."
   echo "When the job is done, open the shift report from that page, then press Ctrl+C here."
   open_url http://127.0.0.1:8811/stage
-  step "Do the job" $RUN agent --camera "$CAM" $FAKE_BRAIN "$@"
+  step "Do the job" $RUN agent --camera "$CAM" $FAKE_BRAIN "${SKILL_ARG[@]}" "$@"
 }
 restart() { if [ "$MODE" = sim ]; then ./start.sh sorting; elif [ "$CAM" = table ]; then ./start.sh real "${3:-1}"; else ./start.sh real; fi; }
+
+if [ -n "${ACTION:-}" ]; then  # ./show.sh or ./run.sh: one thing, then exit
+  case "$ACTION" in
+    show) teach_photos && $RUN skill-save --skill "$SKILL"; exit $? ;;
+    run)
+      if [ "$MODE" = sim ]; then $RUN sim-deal; fi   # the simulator: new parts for this run
+      SKILL_ARG=(--skill "$SKILL"); do_job; exit $? ;;
+  esac
+fi
 
 while true; do
   echo
@@ -124,7 +163,7 @@ while true; do
   echo "   h  Teach by hand (the arm mirrors your hand)"
   echo "   v  Teach by phone video"
   echo " Then:"
-  echo "   j  Do the job"
+  echo "   j  Do the job (pick a saved skill, or the latest teaching)"
   echo "   p  Do the job, waiting for my OK on each plan"
   echo " Other:"
   echo "   d  Health check      r  Restart the station      q  Quit"
@@ -137,11 +176,11 @@ while true; do
        fi ;;
     2) [ "$MODE" = real ] && step "Where the arm stands" $RUN calibrate-arm --camera "$CAM" && mark_done arm ;;
     3) [ "$MODE" = real ] && step "Grip check" $RUN grip-check --camera "$CAM" && mark_done grip ;;
-    t) teach_photos ;;
-    h) teach_hand ;;
-    v) teach_video ;;
-    j) do_job ;;
-    p) do_job --approve-plans ;;
+    t) teach_photos; name_skill ;;
+    h) teach_hand; name_skill ;;
+    v) teach_video; name_skill ;;
+    j) choose_skill; do_job ;;
+    p) choose_skill; do_job --approve-plans ;;
     d) step "Health check" $RUN doctor --camera "$CAM" ;;
     r) restart "$@" ;;
     q) break ;;

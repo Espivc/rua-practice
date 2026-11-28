@@ -65,7 +65,8 @@ async def _simulated_hand(table: dict) -> None:
         request = urllib.request.Request(f"http://127.0.0.1:8800{path}", method="POST", data=json.dumps(body).encode())
         return json.load(urllib.request.urlopen(request, timeout=10))
 
-    state = call("/hand", {"tip": None})
+    call("/hand", {"tip": None})
+    state = call("/reset", {})  # the scene's starting table: two parts in NEW PARTS
     await asyncio.sleep(3)  # BEFORE: the still mat
     tray = tray_slots(state["tray"], table)[0]
     for name, (x, y) in (("good1", ok_slots(table)[0]), ("reject1", tray)):
@@ -78,6 +79,23 @@ async def _simulated_hand(table: dict) -> None:
                 call("/move", {"name": name, "x": px, "y": py})
             await asyncio.sleep(0.4)
     call("/hand", {"tip": None})
+
+
+def deal_new_parts(names: tuple[str, ...] = ("reject2", "odd")) -> None:
+    """Simulator only: a fresh table for a run: these parts in NEW PARTS, every other part off
+    the table, the tray emptied."""
+    table = load_table()
+
+    def call(path, body):
+        request = urllib.request.Request(f"http://127.0.0.1:8800{path}", method="POST", data=json.dumps(body).encode())
+        return json.load(urllib.request.urlopen(request, timeout=10))
+
+    state = call("/reset", {})
+    for i, name in enumerate(state["blocks"]):
+        call("/move", {"name": name, "x": 2.0 + 0.1 * i, "y": 2.0})
+    for name, (x, y) in zip(names, new_part_spots(table), strict=False):
+        call("/move", {"name": name, "x": x, "y": y})
+    print(f"Simulator: new parts in NEW PARTS: {', '.join(names)}.")
 
 
 def _judge_brings_parts(table: dict) -> None:

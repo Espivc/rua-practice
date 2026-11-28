@@ -16,6 +16,8 @@ Then, in another terminal tab:
   uv run python show_me_once.py eval --runs 20  (simulator) score the agent on random tables, hands-off
   uv run python show_me_once.py vision-test --camera usb:1   no arm needed: how well Gemini finds real objects on the mat
   uv run python show_me_once.py find-camera   which USB camera sees the mat? prints e.g. usb:1 (no arm or station needed)
+  uv run python show_me_once.py skill-save --skill NAME    save the latest teaching as a named skill
+  uv run python show_me_once.py skills        list the saved skills (./run.sh NAME does one)
   uv run python show_me_once.py teach-photos  teach with photos: sort a few parts by hand between BEFORE and AFTER
   uv run python show_me_once.py point-test --camera usb:0 --practice-mat   camera only: where am I pointing?
   uv run python show_me_once.py arm-check     real arm: is the plugged-in SO-101 registered on this computer? (no station needed)
@@ -152,7 +154,7 @@ def find_camera(practice: bool) -> int:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=["calibrate", "pick-test", "mirror", "understand", "do", "agent", "sim-demo", "calibrate-arm", "eval", "vision-test", "grip-check", "make-video", "record-sim", "doctor", "find-camera", "arm-check", "teach-photos", "point-test"])
+    parser.add_argument("step", choices=["calibrate", "pick-test", "mirror", "understand", "do", "agent", "sim-demo", "calibrate-arm", "eval", "vision-test", "grip-check", "make-video", "record-sim", "doctor", "find-camera", "arm-check", "teach-photos", "point-test", "skill-save", "skills", "sim-deal"])
     parser.add_argument("--camera", default="sim", help="'sim' (default), a RUA camera name such as 'table', or usb:N for a USB webcam read directly")
     parser.add_argument("--record", help="Show record folder name in records/ (default: the latest)")
     parser.add_argument("--fake-gemini", action="store_true",
@@ -173,6 +175,7 @@ def main() -> None:
     parser.add_argument("--practice-mat", action="store_true",
                         help="vision-test, doctor, find-camera: use the A4 practice mat (mat_A4_practice.pdf) instead of the A3 mat")
     parser.add_argument("--said", default="", help='sim-demo: what the person "said" while showing, e.g. "red marks are rejects"')
+    parser.add_argument("--skill", help="agent: do this saved skill; skill-save: the name to save the latest teaching as")
     parser.add_argument("--manual", action="store_true", help="teach-photos: press Enter for BEFORE and AFTER instead of watching")
     parser.add_argument("--simulate-hand", action="store_true", help="teach-photos, simulator: a simulated hand sorts two parts")
     parser.add_argument("--odd", action="store_true", help="sim-demo, sorting scene: the judge adds a part never seen before")
@@ -222,9 +225,23 @@ def main() -> None:
         asyncio.run(calibrate_arm(args.camera, assume_yes=args.yes))
     elif args.step == "sim-demo":
         asyncio.run(sim_demo(args.odd, args.said))
+    elif args.step == "skill-save":
+        from showme.library import save
+        save(args.skill or input("Name this skill (e.g. sort-rejects): "), args.record)
+    elif args.step == "skills":
+        from showme.library import list_skills
+        list_skills()
+    elif args.step == "sim-deal":
+        from showme.teach_photos import deal_new_parts
+        deal_new_parts()
     elif args.step == "agent":
         from showme.agent import run_job
-        record = args.record or (RECORDS / "latest.txt").read_text().strip()
+        from showme.library import record_of
+        if args.skill:
+            record = record_of(args.skill).name
+            print(f"Skill '{args.skill}' (taught in records/{record})")
+        else:
+            record = args.record or (RECORDS / "latest.txt").read_text().strip()
         asyncio.run(run_job(RECORDS / record, args.camera, fake=args.fake_brain, max_turns=args.max_turns,
                             approve_plans=args.approve_plans))
     elif args.step == "understand" and args.video:
