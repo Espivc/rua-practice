@@ -818,7 +818,9 @@ async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
         for name in ("events.json", "teach.json"):  # what the person said while showing, by hand or with photos
             if (record / name).exists():
                 said = json.loads((record / name).read_text()).get("said", "")
-        job = (task or {}).get("rule") or (task or {}).get("task") or (f'shown by hand: "{said}"' if said else "")
+        taught_with = "photos" if (record / "teach.json").exists() else "hand"
+        job = ((task or {}).get("rule") or (task or {}).get("task")
+               or (f'shown with {taught_with}: "{said}"' if said else f"shown once with {taught_with}, rule worked out from it"))
         page.robo, page.job, page.started, page.table = robo, job, time.monotonic(), robot.table
         errors: list[str] = []
         started = time.monotonic()
