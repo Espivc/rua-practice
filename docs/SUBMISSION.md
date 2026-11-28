@@ -2,7 +2,13 @@
 
 Ready to paste into the submission form on the day. Update the line marked *on the day* with what really happened on the real arm.
 
-## One-line background
+## One-liner about the team's background
+
+The form asks about the **team**, not the project. Fill in the brackets on the day:
+
+Four builders from [background 1], [background 2], [background 3] and [background 4], who wanted a robot anyone on a shop floor can teach.
+
+## One-line pitch (for the YouTube description, and if the form has room)
 
 Small workshops can't afford a robot programmer, so Show me once (SMO) lets anyone teach a robot arm a job in 10 seconds, with no code: show it once, and it does the rest.
 
