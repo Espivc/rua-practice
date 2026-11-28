@@ -484,7 +484,7 @@ class Plant:
         return buf.getvalue()
 
 
-LIVE_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Show me once: sim</title>
+LIVE_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>SMO · Show me once: sim</title>
 <style>body{margin:12px;background:#111;color:#ddd;font:14px -apple-system,system-ui,sans-serif}
 .row{display:flex;gap:10px;flex-wrap:wrap}img{width:640px;max-width:48vw;border-radius:6px}
 pre{background:#1b1b1b;padding:8px;border-radius:6px;font-size:12px}</style></head><body>

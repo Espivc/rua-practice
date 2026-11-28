@@ -62,6 +62,7 @@ def stage_status(page, table: dict, now: float) -> dict:
         doing = "Starting"
     return {"job": page.job, "doing": doing, "steps": steps[-12:], "question": page.question,
             "finished": page.finished, "report": bool(page.report), "photo": page.photo_n,
+            "live": getattr(page, "live", ""),
             "seconds": round(now - page.started) if page.started else 0,
             "counts": {"ok": to_ok, "tray": to_other, "misses": stats.get("misses", 0),
                        "questions": stats.get("questions", 0), "plans": stats.get("plans", 0)}}

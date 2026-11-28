@@ -472,6 +472,7 @@ class AgentPage:
         self.job = ""                  # the job as taught, in words
         self.started = 0.0
         self.table: dict = {}
+        self.live = ""                 # simulator only: a live picture of the arm, for the big screen
         page = (Path(__file__).parent / "agent.html").read_bytes()
         stage = (Path(__file__).parent / "stage.html").read_bytes()
         me = self
@@ -818,8 +819,12 @@ async def run_job(record: Path, camera_name: str = "sim", fake: bool = False,
         for name in ("events.json", "teach.json"):  # what the person said while showing, by hand or with photos
             if (record / name).exists():
                 said = json.loads((record / name).read_text()).get("said", "")
-        job = (task or {}).get("rule") or (task or {}).get("task") or (f'shown by hand: "{said}"' if said else "")
+        taught_with = "photos" if (record / "teach.json").exists() else "hand"
+        job = ((task or {}).get("rule") or (task or {}).get("task")
+               or (f'shown with {taught_with}: "{said}"' if said else f"shown once with {taught_with}, rule worked out from it"))
         page.robo, page.job, page.started, page.table = robo, job, time.monotonic(), robot.table
+        if camera_name == "sim":  # the photos show the arm parked: let people watch it move
+            page.live = "http://127.0.0.1:8800/frame/front.jpg"
         errors: list[str] = []
         started = time.monotonic()
         for turn in range(1, max_turns + 1):
