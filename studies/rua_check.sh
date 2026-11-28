@@ -8,7 +8,7 @@ uv sync --locked -q
 mkdir -p records
 echo "RUA $(uv run python -c 'import importlib.metadata as m; print(m.version("hebbian-rua"))')"
 ./start.sh sorting > records/rua_check_sim.log 2>&1 &
-for _ in $(seq 1 60); do grep -q READY records/rua_check_sim.log 2>/dev/null && break; sleep 2; done
+for _ in $(seq 1 160); do grep -q -E "READY|NOT READY|failed to start" records/rua_check_sim.log 2>/dev/null && break; sleep 2; done
 grep -q READY records/rua_check_sim.log || { echo "The simulator didn't start: see records/rua_check_sim.log"; exit 1; }
 failed=0
 FAILED_STEPS=""
