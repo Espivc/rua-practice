@@ -14,44 +14,48 @@
     },
     {
       "file": "1_show",
-      "caption": "1. A worker shows the job once, by hand",
+      "caption": "1. Sort a few parts with your own hands, once",
       "seconds": 8
     },
     {
       "file": "2_understand",
-      "caption": "2. Gemini 4 Carbon works out the rule",
+      "caption": "2. Before and after: Gemini 4 works out the rule",
       "seconds": 5
     },
     {
+      "file": "5_ask",
+      "caption": "3. A part it never saw? It asks, and you just point",
+      "seconds": 9
+    },
+    {
       "file": "3_plan",
-      "caption": "3. It shows its plan before it moves",
+      "caption": "4. It shows its plan before it moves",
       "seconds": 4
     },
     {
       "file": "4_do",
-      "caption": "4. It does the job itself",
-      "seconds": 12,
-      "speed": 2
-    },
-    {
-      "file": "5_ask",
-      "caption": "5. Something new? It asks: \"can you show me?\"",
-      "seconds": 8
+      "caption": "5. It does the job itself, through Hebbian's RUA",
+      "seconds": 11
     },
     {
       "file": "6_check",
       "caption": "6. It checks its own work",
-      "seconds": 5
+      "seconds": 4
     },
     {
-      "card": "Gemini 4  +  Hebbian RUA SDK",
-      "sub": "Carbon reads the job, Hydrogen runs every step. A printed mat turns pixels into millimetres. Nothing moves that wasn't shown first.",
-      "seconds": 6
+      "file": "7_again",
+      "caption": "7. Next time it already knows: no question",
+      "seconds": 4
+    },
+    {
+      "card": "Gemini 4  +  OpenCV  +  Hebbian RUA SDK",
+      "sub": "Gemini understands. OpenCV measures. RUA moves. It learns the rule, not the motion, and asks when it is unsure.",
+      "seconds": 5
     },
     {
       "card": "Show me once (SMO)",
       "sub": "Show it once. It does the job. github.com/Espivc/rua-practice",
-      "seconds": 5
+      "seconds": 3
     }
   ]
 }
