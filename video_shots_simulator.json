@@ -11,6 +11,6 @@
     {"file": "sim_5_do", "caption": "5. It does the job itself, through Hebbian's RUA", "seconds": 13},
     {"file": "sim_6_check", "caption": "6. It checks its own work", "seconds": 4},
     {"card": "Gemini 4  +  OpenCV  +  Hebbian RUA SDK", "sub": "Gemini understands. OpenCV measures. RUA moves. It learns the rule, not the motion, and asks when it is unsure.", "seconds": 5},
-    {"card": "Show me once", "sub": "github.com/Espivc/rua-practice", "seconds": 3}
+    {"card": "Show me once (SMO)", "sub": "Show it once. It does the job. github.com/Espivc/rua-practice", "seconds": 3}
   ]
 }

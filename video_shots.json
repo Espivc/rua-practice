@@ -3,8 +3,8 @@
   "corner_note": "",
   "shots": [
     {
-      "card": "Show me once",
-      "sub": "Teach a robot a job in 10 seconds",
+      "card": "Show me once (SMO)",
+      "sub": "Teach a robot a job in 10 seconds, with no code",
       "seconds": 3
     },
     {
@@ -49,8 +49,8 @@
       "seconds": 6
     },
     {
-      "card": "Show me once",
-      "sub": "github.com/Espivc/rua-practice",
+      "card": "Show me once (SMO)",
+      "sub": "Show it once. It does the job. github.com/Espivc/rua-practice",
       "seconds": 5
     }
   ]

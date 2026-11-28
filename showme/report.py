@@ -91,7 +91,7 @@ def build_report(folder: Path, log: list[str], summary: dict, table: dict, job: 
              ("Missed grabs, retried", summary.get("misses", 0)), ("Questions to a person", len(questions)),
              ("Plans shown before moving", summary.get("plans", 0)), ("Time", f"{minutes} min {seconds:02d} s")]
     qa = "".join(f"<li><b>Robot:</b> {html.escape(q)}<br><b>Person:</b> {html.escape(a)}</li>" for q, a in questions)
-    page = f"""<!doctype html><html><head><meta charset="utf-8"><title>Shift report: Show me once</title>
+    page = f"""<!doctype html><html><head><meta charset="utf-8"><title>Shift report: Show me once (SMO)</title>
 <style>
 body{{font:15px -apple-system,system-ui,sans-serif;max-width:1100px;margin:24px auto;padding:0 16px;color:#222}}
 h1{{font-size:26px;margin:0}} .sub{{color:#666;margin:4px 0 18px}}
@@ -102,7 +102,7 @@ h1{{font-size:26px;margin:0}} .sub{{color:#666;margin:4px 0 18px}}
 li{{margin-bottom:8px}}
 </style></head><body>
 <h1>Shift report <span class="{'ok' if summary.get('finished') else 'no'}">· {outcome}</span></h1>
-<div class="sub">{datetime.now().strftime('%d %b %Y, %H:%M')} · Show me once · model {html.escape(str(summary.get('model', '')))}</div>
+<div class="sub">{datetime.now().strftime('%d %b %Y, %H:%M')} · Show me once (SMO) · model {html.escape(str(summary.get('model', '')))}</div>
 {f'<p><b>The job, as taught:</b> {html.escape(job)}</p>' if job else ''}
 <p><b>Robot's summary:</b> {html.escape(str(summary.get('summary') or ''))}</p>
 <div class="tiles">{''.join(f'<div class="tile"><b>{v}</b>{k}</div>' for k, v in tiles)}</div>
