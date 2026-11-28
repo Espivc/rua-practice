@@ -13,8 +13,8 @@ html,body{margin:0;height:100%;background:#0e1013;color:#eef0f3;font-family:-app
 .main{display:grid;grid-template-columns:1.55fr 1fr;gap:1.6vw;min-height:0}
 .pic{background:#171a1f;border-radius:1.6vh;display:flex;flex-direction:column;min-height:0;overflow:hidden;position:relative}
 .tag{position:absolute;top:1.4vh;left:1.2vw;font-size:1.8vh;font-weight:600;background:#000b;color:#eef0f3;padding:.5vh .8vw;border-radius:.8vh;z-index:2}
-.live{position:absolute;right:1.2vw;top:1.4vh;width:34%;border:.35vh solid #ff5c5c;border-radius:1.2vh;overflow:hidden;background:#000;display:none;z-index:2;box-shadow:0 .6vh 2.4vh #000c}
-.live img{display:block;width:100%}
+.live{position:relative;flex:none;border:.35vh solid #ff5c5c;border-radius:1.2vh;overflow:hidden;background:#000;display:none;margin-bottom:1vh}
+.live img{display:block;width:100%;max-height:30vh;object-fit:contain}
 .live b{position:absolute;top:.8vh;left:.8vw;font-size:1.7vh;background:#ff5c5c;color:#fff;padding:.3vh .6vw;border-radius:.6vh}
 .pic img{flex:1;min-height:0;width:100%;object-fit:contain;background:#000}
 .now{font-size:3.4vh;font-weight:600;padding:1.4vh 1.6vw;border-top:1px solid #252a31}
@@ -48,9 +48,9 @@ html,body{margin:0;height:100%;background:#0e1013;color:#eef0f3;font-family:-app
   <div class="main">
     <div class="pic"><div class="tag" id="tag">What the robot sees (it parks the arm to take each photo)</div>
       <img id="photo" alt="What the robot sees: the newest photo, or its plan drawn on it">
-      <div class="live" id="live"><b>● LIVE: the arm</b><img id="liveimg" alt="The simulated arm, live"></div>
+
       <div class="now" id="now"><div><small id="nowlabel">Now</small><span id="doing">Starting</span></div><a id="report" href="/report.html" target="_blank">Shift report</a></div></div>
-    <div class="steps"><h2>What it has done</h2><div id="steps"></div></div>
+    <div class="steps"><div class="live" id="live"><b>● LIVE: the arm</b><img id="liveimg" alt="The simulated arm, live"></div><h2>What it has done</h2><div id="steps"></div></div>
   </div>
   <div class="counts">
     <div class="count c-ok"><b id="n-ok">0</b><span>to the OK area</span></div>
@@ -93,7 +93,8 @@ async function poll() {
       if (s.job) $("job").innerHTML = "<b>The job:</b> " + esc(s.job);
       $("doing").textContent = s.doing;
       $("clock").textContent = Math.floor(s.seconds / 60) + ":" + String(s.seconds % 60).padStart(2, "0");
-      $("steps").innerHTML = s.steps.map(st =>
+      const shown = $("live").style.display === "block" ? s.steps.slice(-6) : s.steps;  // room for the live view
+      $("steps").innerHTML = shown.map(st =>
         `<div class="step"><div class="dot k-${st.kind}">${ICON[st.kind] || ""}</div><div>${esc(st.text)}</div></div>`).join("");
       $("n-ok").textContent = s.counts.ok; $("n-tray").textContent = s.counts.tray;
       $("n-plans").textContent = s.counts.plans; $("n-q").textContent = s.counts.questions;
