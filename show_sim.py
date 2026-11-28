@@ -5,7 +5,7 @@ and serves two cameras plus the scene state on http://127.0.0.1:8800:
 
   /live               both cameras and the scene state, refreshing
   /frame/top.jpg      overhead camera (what Gemini and the pixel-to-table code use)
-  /frame/front.jpg    a front view for videos
+  /frame/front.jpg    a front view for videos (add ?big for 960x720, on any camera)
   /frame/close.jpg    a close-up of the gripper, for videos
   /state              JSON: blocks, tray, tip, gripper, pick/drop events, jaw clearance
   POST /clearance_reset  start a fresh jaw clearance and footprint measurement
@@ -468,16 +468,17 @@ class Plant:
     # -- rendering --------------------------------------------------------
     def render_worker(self) -> None:
         """All OpenGL work on one thread: the GL context belongs to the thread that made it."""
-        renderer = mujoco.Renderer(self.m, 480, 640)
+        renderers = {False: mujoco.Renderer(self.m, 480, 640), True: mujoco.Renderer(self.m, 720, 960)}
         while True:
-            camera, reply = self.render_q.get()
+            camera, big, reply = self.render_q.get()
             with self.lock:
-                renderer.update_scene(self.d, camera=camera)
-            reply.put(renderer.render().copy())
+                renderers[big].update_scene(self.d, camera=camera)
+            reply.put(renderers[big].render().copy())
 
-    def jpeg(self, camera: str) -> bytes:
+    def jpeg(self, camera: str, big: bool = False) -> bytes:
+        """A camera's picture: 640x480 as the code uses it, or 960x720 (big) for videos."""
         reply: queue.Queue = queue.Queue()
-        self.render_q.put((camera, reply))
+        self.render_q.put((camera, big, reply))
         buf = io.BytesIO()
         Image.fromarray(reply.get(timeout=10)).save(buf, "JPEG", quality=85)
         return buf.getvalue()
@@ -517,7 +518,7 @@ def serve_http(plant: Plant, port: int) -> None:
                 self._send(LIVE_PAGE.encode(), "text/html; charset=utf-8")
             elif path in ("/frame/top.jpg", "/frame/front.jpg", "/frame/close.jpg", "/frame.jpg"):
                 camera = "front" if "front" in path else "close" if "close" in path else "top"
-                self._send(plant.jpeg(camera), "image/jpeg")
+                self._send(plant.jpeg(camera, big="big" in self.path), "image/jpeg")
             elif path == "/state":
                 self._send(json.dumps(plant.scene()).encode(), "application/json")
             else:
