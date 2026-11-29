@@ -451,6 +451,15 @@ def extract_code(reply: str) -> str | None:
 PAGE_PORT = 8811
 
 
+def _lan_address() -> str:
+    """This computer's address on the local network (no packet is sent)."""
+    import socket
+    with contextlib.suppress(OSError), socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.connect(("10.255.255.255", 1))
+        return s.getsockname()[0]
+    return "this-computer's-address"
+
+
 class AgentPage:
     """http://127.0.0.1:8811/agent shows the agent's steps and newest photo, and is where a
     person answers robo.ask_human (typed, or spoken in Chrome/Edge). A typed answer in the
@@ -516,7 +525,8 @@ class AgentPage:
                 self._send(b"{}", "application/json")
 
         try:
-            server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+            # SMO_SHARE=1: teammates on the same Wi-Fi can open the big screen on their own laptops
+            server = ThreadingHTTPServer(("0.0.0.0" if os.environ.get("SMO_SHARE") else "127.0.0.1", port), Handler)
         except OSError:
             print(f"[agent] port {port} is busy: the agent page is off (answer in the terminal)", flush=True)
             return
@@ -524,6 +534,8 @@ class AgentPage:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         print(f"[agent] watch and answer at http://127.0.0.1:{port}/agent "
               f"(big screen: http://127.0.0.1:{port}/stage)", flush=True)
+        if os.environ.get("SMO_SHARE"):
+            print(f"[agent] teammates on the same Wi-Fi: http://{_lan_address()}:{port}/stage", flush=True)
 
     def show(self, jpeg: bytes) -> None:
         """Put a picture on the page: the newest photo, or a plan drawn on it."""
