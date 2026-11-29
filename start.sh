@@ -22,6 +22,7 @@ case "$MODE" in
   real) SIM="" ;;
   *) echo "usage: ./start.sh [panel|show|sorting|real [camera number]]"; exit 1 ;;
 esac
+. ./arms_registry.sh
 
 pkill -f "rua serve"; pkill -f hebbian-robot-use-media; pkill -f hebbian-rua-media; pkill -f "python sim.py"; pkill -f "python show_sim.py"; sleep 1
 rm -rf /tmp/rua-station && mkdir -p /tmp/rua-station logs

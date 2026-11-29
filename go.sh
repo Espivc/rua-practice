@@ -11,6 +11,7 @@ cd "$(dirname "$0")" || exit 1
 export PATH="$HOME/.local/bin:$PATH"
 MODE="${1:-sim}"
 RUN="uv run python show_me_once.py"
+. ./arms_registry.sh
 
 command -v uv >/dev/null && [ -d .venv ] || { echo "Not set up yet. Run ./setup.sh first."; exit 1; }
 have_key() { grep -Eq '^GEMINI_API_KEY=[^[:space:]]+' .env 2>/dev/null && ! grep -q '^GEMINI_API_KEY=paste-your-key-here' .env; }
