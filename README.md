@@ -49,7 +49,7 @@ Built for the **Hebbian × Google DeepMind Robot Use Agent hackathon** (Singapor
 
 🗣️ **Explain as you show.** Say it while you do it ("red marks are rejects"): the hand page hears you, a phone video carries your voice, and Gemini treats your words as the strongest clue to the rule.
 
-🖥️ **A big-screen view for the room.** http://127.0.0.1:8811/stage shows the run in everyday words: the job as taught, what it's doing now, a step timeline, live counters, the plan picture, and the robot's question as a big banner with an answer box. The agent page (`/agent`) keeps the code view for the team.
+🖥️ **A big-screen view for the room.** http://127.0.0.1:8811/stage shows the run in everyday words: the job as taught, what it's doing now, a step timeline, live counters, the plan picture, and the robot's question as a big banner with an answer box. The agent page (`/agent`) keeps the code view for the team. To show it on other laptops on the same Wi-Fi, start the job with `SMO_SHARE=1` in front (e.g. `SMO_SHARE=1 uv run python show_me_once.py agent --camera sim`): it prints `teammates on the same Wi-Fi: http://<this laptop>:8811/stage`, and the live arm picture comes through too. Anyone with that link can also type an answer to the robot's question.
 
 📋 **Hands over a shift report, with two independent checks.** When the job ends, a one-page report: parts to the OK area and elsewhere, misses, the questions it asked and the answers, time taken, the table before and after, and every plan it showed. Our code counts where every part went; separately, Gemini looks at a fresh photo of the table and says whether the job is done. The report shows both and flags it when they disagree. It opens from the agent page and is saved as `report.html`.
 

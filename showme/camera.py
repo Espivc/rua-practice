@@ -11,6 +11,7 @@ On a Mac the built-in camera is usually usb:0, so a plugged-in webcam is usually
 
 import asyncio
 import io
+import threading
 import urllib.request
 from pathlib import Path
 
@@ -19,8 +20,36 @@ from PIL import Image
 
 SIM_URL = "http://127.0.0.1:8800/frame/top.jpg"
 USB_SIZE = (1920, 1080)  # asked for; the camera may give less
+# Some webcams (a Logitech C922 on a Mac) open at 1920x1080 but never send a frame, so a camera
+# that stays silent is opened again at this smaller size.
+USB_FALLBACK_SIZE = (1280, 720)
 USB_WARMUP_FRAMES = 10   # the first frames after opening are dark while auto-exposure settles
+USB_SILENT_READS = 3     # this many failed reads in a row at the start: the size doesn't work
 USB_FLUSH_FRAMES = 3     # frames queued since the last photo are stale
+
+
+def open_usb_camera(index: int):
+    """Open USB camera `index` and let it settle. Returns (capture, last frame), or (None, None)
+    if it doesn't open or sends no picture. Tries USB_SIZE first, then USB_FALLBACK_SIZE."""
+    import cv2
+
+    for size in (USB_SIZE, USB_FALLBACK_SIZE):
+        capture = cv2.VideoCapture(index)
+        if not capture.isOpened():
+            capture.release()
+            return None, None
+        capture.set(cv2.CAP_PROP_FRAME_WIDTH, size[0])
+        capture.set(cv2.CAP_PROP_FRAME_HEIGHT, size[1])
+        frame = None
+        for n in range(USB_WARMUP_FRAMES):
+            ok, got = capture.read()
+            frame = got if ok and got is not None else frame
+            if frame is None and n + 1 >= USB_SILENT_READS:
+                break
+        if frame is not None:
+            return capture, frame
+        capture.release()
+    return None, None
 
 
 class OverheadCamera:
@@ -28,6 +57,7 @@ class OverheadCamera:
         self.name = name
         self.station = station  # a StationClient, for real cameras read through RUA
         self._capture = None    # an open cv2.VideoCapture, for usb:N
+        self._lock = threading.Lock()  # one reader of the capture at a time
 
     @classmethod
     def from_name(cls, name: str, station=None) -> "OverheadCamera":
@@ -43,8 +73,14 @@ class OverheadCamera:
         if self.name == "sim":
             return await asyncio.to_thread(lambda: urllib.request.urlopen(SIM_URL, timeout=10).read())
         if self.name.startswith("usb:"):
-            return await asyncio.to_thread(self._usb_jpeg)
+            return await asyncio.to_thread(self._usb_jpeg_locked)
         return (await self.station.camera_jpeg(self.name)).jpeg
+
+    def _usb_jpeg_locked(self) -> bytes:
+        """One photo at a time: OpenCV's Mac camera code crashes (segfault in grab) when two
+        threads read the same capture at once, e.g. the hand page's preview and a before photo."""
+        with self._lock:
+            return self._usb_jpeg()
 
     def _usb_jpeg(self) -> bytes:
         """A photo from the USB camera. If the camera drops out (on a shared USB hub it can
@@ -73,15 +109,12 @@ class OverheadCamera:
 
         if self._capture is None:
             index = int(self.name[4:])
-            capture = cv2.VideoCapture(index)
-            if not capture.isOpened():
+            capture, _ = open_usb_camera(index)
+            if capture is None:
                 raise SystemExit(
-                    f"No camera at usb:{index}. Try usb:0 or usb:2. On a Mac, allow camera access for your "
-                    "terminal app in System Settings > Privacy & Security > Camera, then open a new terminal.")
-            capture.set(cv2.CAP_PROP_FRAME_WIDTH, USB_SIZE[0])
-            capture.set(cv2.CAP_PROP_FRAME_HEIGHT, USB_SIZE[1])
-            for _ in range(USB_WARMUP_FRAMES):
-                capture.read()
+                    f"No picture from usb:{index}. Try usb:0 or usb:2, or run find-camera. On a Mac, allow camera "
+                    "access for your terminal app in System Settings > Privacy & Security > Camera, then open a new "
+                    "terminal. Is another app using the camera?")
             self._capture = capture
         for _ in range(USB_FLUSH_FRAMES):
             self._capture.grab()
@@ -114,19 +147,10 @@ def find_usb_camera(table: dict, out: Path | None = None) -> tuple[int | None, l
 
     seen = []
     for index in range(FIND_UP_TO):
-        capture = cv2.VideoCapture(index)
-        if not capture.isOpened():
-            capture.release()
+        capture, frame = open_usb_camera(index)
+        if capture is None:
             continue
-        capture.set(cv2.CAP_PROP_FRAME_WIDTH, USB_SIZE[0])
-        capture.set(cv2.CAP_PROP_FRAME_HEIGHT, USB_SIZE[1])
-        frame = None
-        for _ in range(USB_WARMUP_FRAMES):
-            ok, got = capture.read()
-            frame = got if ok else frame
         capture.release()
-        if frame is None:
-            continue
         try:
             markers = len(find_markers(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB), table))
         except ValueError:  # fewer than 2 markers in view

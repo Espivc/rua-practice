@@ -48,7 +48,7 @@
   },
   "arm_offset": [
     0.0,
-    0.0
+    -0.005
   ],
   "_arm_offset_note": "Where the arm's base really stands relative to its printed outline (metres, x forward, y left). Measured and saved by show_me_once.py calibrate-arm.",
   "table_z": 0.0,
@@ -91,14 +91,19 @@
   "place_height": 0.035,
   "_place_note": "Where there are no walls (the OK area), the arm lowers the part until its bottom is 15 mm above the mat before letting go (tool at place_height), instead of dropping it from drop_height. studies/drop_test.md: from 15 mm all gentle places stay in their spot. Lower, the opening jaw would swing into the tray wall. The tray keeps drop_height: its walls hold the part.",
   "grippers": {
-    "stock": {"fixed_jaw_from_tool": 0.0},
-    "soft-gripper-camera": {"fixed_jaw_from_tool": 0.005, "station_says": "TPU fingers"}
+    "stock": {
+      "fixed_jaw_from_tool": 0.0
+    },
+    "soft-gripper-camera": {
+      "fixed_jaw_from_tool": 0.005,
+      "station_says": "TPU fingers"
+    }
   },
   "_grippers_note": "Which jaws the arm has. RUA puts the tool point on the fixed jaw's inner face on the stock SO-101, but midway between the fingers on Hebbian's soft (TPU) gripper with the wrist camera, whose fixed finger is 5 mm from it (measured from RUA's own model: studies/gripper_geometry.py). The code reads which one from the station's description (the soft gripper's says station_says) and shifts every grasp by fixed_jaw_from_tool, so grasp_offset stays measured from the fixed jaw on both.",
   "grasp_offset": 0.023,
   "grasp_opening": 0.41,
   "_grasp_note": "The SO-101's tool point is the inner face of the fixed jaw; the moving jaw closes toward it. To hold a part in the middle of the jaws, the tool goes grasp_offset (half the part + 3 mm) beside the part's centre, on the fixed-jaw side. grasp_height is where the jaws hold it (20 mm up a 40 mm part). grasp_opening 0.41 clears a 40 mm part on the way down (bench: closest jaw-to-part gap about 8 mm, measured in the simulator); the jaws touch it at about 0.27 (show_sim.py works this out from the jaw mesh at start-up). grip_empty_below is set by grip-check on the real arm.",
-  "grip_empty_below": 0.13,
+  "grip_empty_below": 0.124,
   "_grip_note": "After closing, a gripper opening below grip_empty_below (0 closed, 1 open) means it grabbed nothing. Simulator: empty 0.00, holding a 4 cm block about 0.38. On the real arm, run show_me_once.py grip-check: it measures both and saves the halfway value.",
   "safe_box": {
     "x": [

@@ -512,6 +512,14 @@ class AgentPage:
                     self._send(json.dumps(stage_status(me, me.table, time.monotonic())).encode(), "application/json")
                 elif path == "/photo.jpg":
                     self._send(me.photo, "image/jpeg")
+                elif path == "/live.jpg" and me.live:
+                    # simulator only: pass the arm's live picture through, so laptops on the Wi-Fi
+                    # (SMO_SHARE=1) see it too; the simulator itself stays on this computer only
+                    try:
+                        with urllib.request.urlopen(me.live, timeout=2) as frame:
+                            self._send(frame.read(), "image/jpeg")
+                    except OSError:
+                        self.send_error(503)
                 elif path == "/report.html" and me.report:
                     self._send(me.report, "text/html")
                 else:

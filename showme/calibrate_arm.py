@@ -94,7 +94,8 @@ async def calibrate_arm(camera_name: str = "sim", assume_yes: bool = False) -> N
             _sim("/move", {"name": first, "x": ok[0] + 0.004, "y": ok[1] - 0.003})  # a hand is never exact
         else:
             input("Put ONE part on the OK area, then press Enter...")
-        part = find_part(empty, await camera.rgb(), tm, table)
+        # Look only around the OK area: a phone screen or a hand elsewhere in view also changes the picture
+        part = find_part(empty, await camera.rgb(), tm, table, near=tuple(table["ok_zone"]["xy"]))
         print(f"Part seen at ({part[0]:.3f}, {part[1]:.3f})")
         offset = np.array(robot.table.get("arm_offset", [0.0, 0.0]), float)
         # The moving jaw pushes a part against the fixed jaw, so ACROSS the jaws a part always

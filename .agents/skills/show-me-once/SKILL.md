@@ -56,6 +56,8 @@ No Gemini key? In the simulator add `--fake-gemini` (understand) and `--fake-bra
 
 - Big-screen view for people: http://127.0.0.1:8811/stage. Status as JSON:
   `curl -s 127.0.0.1:8811/stage-status`.
+- Others watching from their own laptops (same Wi-Fi): put `SMO_SHARE=1` in front of the `agent`
+  command and give them the `teammates on the same Wi-Fi: http://.../stage` link it prints.
 - When the robot asks a question (`"question"` is not empty in the status), **ask the
   person and pass on their answer**; don't answer for them:
   `curl -s -X POST -H 'Content-Type: application/json' -d '{"text":"<their answer>"}' 127.0.0.1:8811/answer`
