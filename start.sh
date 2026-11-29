@@ -65,7 +65,7 @@ for i in $(seq 1 120); do
   sleep 1
   if curl -s 127.0.0.1:8792/state | grep -q '"mode":"disabled"'; then
     if [ "$MODE" = real ]; then
-      echo "READY: station running with the real arm${CAMERA:+ and camera table}. Station viewer: http://127.0.0.1:8792"
+      echo "READY: station running with the real arm${CAMERA:+ and camera table}. The big screen opens at http://127.0.0.1:8811/stage once a job runs."
     else
       echo "READY: station + $SIM running. Live view: http://127.0.0.1:8800/live"
     fi
