@@ -47,6 +47,28 @@ class OverheadCamera:
         return (await self.station.camera_jpeg(self.name)).jpeg
 
     def _usb_jpeg(self) -> bytes:
+        """A photo from the USB camera. If the camera drops out (on a shared USB hub it can
+        reset when the arm's motors switch on, and the Mac may then renumber the cameras), it
+        is opened again, and if needed found again by the mat it sees."""
+        import time
+
+        for attempt in range(4):
+            try:
+                return self._usb_jpeg_once()
+            except SystemExit:
+                if attempt == 3:
+                    raise
+            self.close()
+            time.sleep(1.5)
+            if attempt >= 1:  # opening the same number again didn't help: look for the mat
+                from showme.table import load_table
+                found, _ = find_usb_camera(load_table())
+                if found is not None and f"usb:{found}" != self.name:
+                    print(f"[camera] the overhead camera came back as usb:{found} (was {self.name})", flush=True)
+                    self.name = f"usb:{found}"
+        raise SystemExit(f"{self.name} gave no picture")
+
+    def _usb_jpeg_once(self) -> bytes:
         import cv2
 
         if self._capture is None:
@@ -64,7 +86,7 @@ class OverheadCamera:
         for _ in range(USB_FLUSH_FRAMES):
             self._capture.grab()
         ok, frame = self._capture.read()
-        if not ok:
+        if not ok or frame is None:
             raise SystemExit(f"{self.name} opened but gave no picture. Is another app using the camera?")
         ok, encoded = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 92])
         return encoded.tobytes()
