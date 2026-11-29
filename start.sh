@@ -24,6 +24,7 @@ case "$MODE" in
 esac
 . ./arms_registry.sh
 
+./release_arm.sh "$MODE"
 pkill -f "rua serve"; pkill -f hebbian-robot-use-media; pkill -f hebbian-rua-media; pkill -f "python sim.py"; pkill -f "python show_sim.py"; sleep 1
 rm -rf /tmp/rua-station && mkdir -p /tmp/rua-station logs
 
@@ -75,5 +76,10 @@ done
 echo "NOT READY after 120 s. Last lines of the logs:"
 tail -5 logs/station.log
 [ "$MODE" = real ] || tail -15 logs/sim.log
+if [ "$MODE" = real ] && grep -q "must start with torque off" logs/station.log; then
+  echo "The arm's motors are still holding from the last session. HOLD THE ARM, switch its power off"
+  echo "for 5 seconds and back on, lower it to rest, then run this again."
+  exit 1
+fi
 [ "$MODE" = real ] && echo "Real arm: is it plugged in and powered? Is another program using it (Antigravity, LeRobot, a second station)? Only one can hold the arm's USB port: close the other. Ask Hebbian staff whether the arm is registered (rua serve --profile auto)."
 exit 1

@@ -190,4 +190,4 @@ while true; do
 done
 
 read -r -p "Stop the station too? [Y/n] " STOP
-case "$STOP" in n|N) echo "Left running." ;; *) pkill -f "rua serve"; pkill -f hebbian-robot-use-media; pkill -f hebbian-rua-media; pkill -f "python show_sim.py"; echo "Stopped." ;; esac
+case "$STOP" in n|N) echo "Left running." ;; *) ./release_arm.sh "$MODE"; pkill -f "rua serve"; pkill -f hebbian-robot-use-media; pkill -f hebbian-rua-media; pkill -f "python show_sim.py"; echo "Stopped." ;; esac
